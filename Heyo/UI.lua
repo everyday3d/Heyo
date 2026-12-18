@@ -1,0 +1,1419 @@
+-- Heyo: the window (sidebar of chats, bubbles, reply box), the floating button and the pop-up for new whispers.
+local ADDON, ns = ...
+local addon, Store, Typing = ns.addon, ns.Store, ns.Typing
+
+local UI = {}
+addon.UI = UI
+
+local C = {
+    text = { 0.93, 0.94, 0.97 }, muted = { 0.62, 0.66, 0.74 }, gold = { 0.96, 0.78, 0.38 }, goldDark = { 0.10, 0.07, 0.02 },
+    teal = { 0.20, 0.84, 0.75 }, red = { 1.0, 0.48, 0.42 }, green = { 0.42, 0.85, 0.45 },
+    panel = { 0.06, 0.075, 0.125 }, side = { 0.07, 0.09, 0.16 }, card = { 0.106, 0.133, 0.22 }, field = { 0.03, 0.04, 0.08 },
+    edge = { 0.16, 0.20, 0.31 }, select = { 0.11, 0.16, 0.28 },
+}
+local ART = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
+
+local fontPath
+local function Fnt(fs, size, c, flags)
+    fontPath = fontPath or (GameFontNormal and GameFontNormal:GetFont()) or "Fonts\\FRIZQT__.TTF"
+    fs:SetFont(fontPath, size, flags or "")
+    c = c or C.text
+    fs:SetTextColor(c[1], c[2], c[3])
+    return fs
+end
+local function Tint(tex, c, a) tex:SetColorTexture(c[1], c[2], c[3], a or c[4] or 1) end
+local function Edges(f, c, level)
+    for _, side in ipairs({ "TOP", "BOTTOM" }) do
+        local e = f:CreateTexture(nil, "BORDER")
+        e:SetPoint(side .. "LEFT"); e:SetPoint(side .. "RIGHT"); e:SetHeight(1); Tint(e, c, 1)
+    end
+    for _, side in ipairs({ "LEFT", "RIGHT" }) do
+        local e = f:CreateTexture(nil, "BORDER")
+        e:SetPoint("TOP" .. side); e:SetPoint("BOTTOM" .. side); e:SetWidth(1); Tint(e, c, 1)
+    end
+end
+
+-- a button that looks like one: quiet, lit (gold) or primary (gold, filled)
+local function Chip(parent, text, w, primary, fn)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, 24)
+    b:SetFrameLevel((parent:GetFrameLevel() or 1) + 4)
+    b:EnableMouse(true)
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+    b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints()
+    b.label = Fnt(b:CreateFontString(nil, "OVERLAY"), 12, C.text)
+    b.label:SetPoint("CENTER")
+    b.label:SetText(text)
+    local on, hover = false, false
+    local function Paint()
+        if primary or on then
+            Tint(b.bg, C.gold, hover and 1 or 0.92)
+            b.label:SetTextColor(C.goldDark[1], C.goldDark[2], C.goldDark[3])
+        else
+            Tint(b.bg, { 1, 1, 1 }, hover and 0.16 or 0.07)
+            b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
+        end
+    end
+    function b.light(state) on = state and true or false; Paint() end
+    function b.setText(t) b.label:SetText(t) end
+    b:SetScript("OnEnter", function() hover = true; Paint() end)
+    b:SetScript("OnLeave", function() hover = false; Paint() end)
+    if fn then b:SetScript("OnClick", fn) end
+    Paint()
+    return b
+end
+
+-- a text box with a hint that shows while it is empty
+local function Field(parent, w, hint)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(w, 26)
+    box:SetFrameLevel((parent:GetFrameLevel() or 1) + 4)
+    local bg = box:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); Tint(bg, C.field, 0.95)
+    Edges(box, C.edge)
+    local eb = CreateFrame("EditBox", nil, box)
+    eb:SetPoint("TOPLEFT", 8, -4); eb:SetPoint("BOTTOMRIGHT", -8, 4)
+    eb:SetAutoFocus(false)
+    eb:SetFont(fontPath or "Fonts\\FRIZQT__.TTF", 12, "")
+    eb:SetTextColor(C.text[1], C.text[2], C.text[3])
+    local h = Fnt(box:CreateFontString(nil, "OVERLAY"), 11, C.muted)
+    h:SetPoint("LEFT", 9, 0); h:SetText(hint or "")
+    eb.hint = h
+    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    return box, eb, h
+end
+
+local win, button, banner
+local selected, filter, folder, search, findQ = nil, "all", "all", "", ""
+local replyTo
+local MAXW = 290
+local ROW_H = 46
+
+local function DB() return addon.GetDB() end
+local function Chat(key) return DB().chats[key] end
+local function GT() return GetTime and GetTime() or 0 end
+local function After(t, fn) if C_Timer and C_Timer.After then C_Timer.After(t, fn) else fn() end end
+
+local function NameColour(c)
+    local t = c.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
+    if t then return { t.r, t.g, t.b } end
+    return C.text
+end
+
+local function Context(c)
+    local zone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or nil
+    return {
+        name = Store.Display(c), zone = zone, player = UnitName and UnitName("player") or nil,
+        class = UnitClass and (UnitClass("player")) or nil, level = UnitLevel and UnitLevel("player") or nil,
+    }
+end
+
+-- is this person on my friends list and online? (nil when they are not a friend)
+local function Online(name)
+    if not (C_FriendList and C_FriendList.GetFriendInfo) then return nil end
+    local ok, info = pcall(C_FriendList.GetFriendInfo, Store.Short(name))
+    if not ok or info == nil then return nil end
+    if type(info) == "table" then return info.connected and true or false end
+    return nil
+end
+
+
+--------------------------------------------------------------------------------
+-- The floating button
+--------------------------------------------------------------------------------
+local function UpdateButton()
+    if not button then return end
+    local n = Store.Unread(DB())
+    button.badge:SetShown(n > 0)
+    button.count:SetText(n > 99 and "99+" or tostring(n))
+    button.art:SetAlpha((addon.Opt("dnd") or addon.Opt("focus")) and 0.45 or 1)
+end
+
+local function BuildButton()
+    local b = CreateFrame("Button", ADDON .. "_Button", UIParent)
+    b:SetSize(44, 44)
+    b:SetFrameStrata("MEDIUM")
+    b:SetClampedToScreen(true)
+    b:SetMovable(true); b:EnableMouse(true); b:RegisterForDrag("LeftButton")
+    local pos = DB().pos
+    if pos then b:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 24, 260) end
+    -- our own drawing: two speech bubbles
+    b.art = b:CreateTexture(nil, "ARTWORK")
+    b.art:SetAllPoints()
+    b.art:SetTexture(ART .. "button")
+    local glow = b:CreateTexture(nil, "HIGHLIGHT")
+    glow:SetAllPoints(); glow:SetColorTexture(1, 1, 1, 0.12)
+    b.badge = CreateFrame("Frame", nil, b)
+    b.badge:SetSize(22, 16); b.badge:SetPoint("TOPRIGHT", 8, 6)
+    b.badge:SetFrameLevel(b:GetFrameLevel() + 4)
+    local bb = b.badge:CreateTexture(nil, "BACKGROUND"); bb:SetAllPoints(); Tint(bb, C.teal, 1)
+    b.count = Fnt(b.badge:CreateFontString(nil, "OVERLAY"), 11, { 0.02, 0.2, 0.17 }, "OUTLINE")
+    b.count:SetPoint("CENTER")
+    b.badge:Hide()
+    b:SetScript("OnDragStart", b.StartMoving)
+    b:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local p, _, _, x, y = self:GetPoint()
+        DB().pos = { p, x, y }
+    end)
+    b:SetScript("OnClick", function() UI.Toggle() end)
+    b:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Heyo", 0.96, 0.78, 0.38)
+        local n = Store.Unread(DB())
+        GameTooltip:AddLine(n > 0 and (n .. " unread") or "No new whispers", 0.9, 0.9, 0.9)
+        if addon.Opt("focus") then GameTooltip:AddLine("Focus: " .. addon.Opt("focus"), 0.6, 0.6, 0.7) elseif addon.Opt("dnd") then GameTooltip:AddLine("Do not disturb is on", 0.6, 0.6, 0.7) end
+        GameTooltip:AddLine("Drag to move", 0.6, 0.6, 0.7)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return b
+end
+
+--------------------------------------------------------------------------------
+-- A small pop-up for a new whisper: click it to open the chat
+--------------------------------------------------------------------------------
+local bannerToken = 0
+function UI.Banner(c, text)
+    if not button then return end
+    if not banner then
+        banner = CreateFrame("Button", nil, UIParent)
+        banner:SetSize(250, 52)
+        banner:SetFrameStrata("HIGH")
+        banner:SetClampedToScreen(true)
+        banner.bg = banner:CreateTexture(nil, "BACKGROUND"); banner.bg:SetAllPoints(); Tint(banner.bg, C.panel, 0.97)
+        Edges(banner, C.gold)
+        banner.name = Fnt(banner:CreateFontString(nil, "OVERLAY"), 13, C.text, "OUTLINE")
+        banner.name:SetPoint("TOPLEFT", 10, -8)
+        banner.body = Fnt(banner:CreateFontString(nil, "OVERLAY"), 11, C.muted)
+        banner.body:SetPoint("TOPLEFT", 10, -26); banner.body:SetWidth(230); banner.body:SetJustifyH("LEFT"); banner.body:SetWordWrap(false)
+        banner:SetScript("OnClick", function(self) self:Hide(); if self.key then UI.OpenKey(self.key) end end)
+        banner:Hide()
+    end
+    banner:ClearAllPoints()
+    banner:SetPoint("LEFT", button, "RIGHT", 10, 0)
+    local nc = NameColour(c)
+    banner.name:SetText(Store.Display(c)); banner.name:SetTextColor(nc[1], nc[2], nc[3])
+    banner.body:SetText((Store.Preview(c):gsub("^You: ", "")))
+    banner.key = c.key
+    banner:Show()
+    bannerToken = bannerToken + 1
+    local mine = bannerToken
+    After(6, function() if banner and bannerToken == mine then banner:Hide() end end)
+end
+
+--------------------------------------------------------------------------------
+-- Small menus: right-click a chat, click a bubble
+--------------------------------------------------------------------------------
+local function CloseMenus()
+    if not win then return end
+    win.catcher:Hide(); win.menu:Hide(); win.bmenu:Hide(); win.picker:Hide()
+end
+
+local RenderMessages, RefreshList
+
+local function ShowMenu(anchor, entries, fromRight)
+    for _, chip in ipairs(win.menu.chips) do chip:Hide() end
+    local y = 6
+    for i, e in ipairs(entries) do
+        local chip = win.menu.chips[i]
+        if not chip then
+            chip = Chip(win.menu, "", 128, false)
+            win.menu.chips[i] = chip
+        end
+        chip.setText(e.label); chip.light(false)
+        chip.armed = false
+        chip:ClearAllPoints(); chip:SetPoint("TOPLEFT", 6, -y)
+        chip:SetScript("OnClick", function(self)
+            if e.confirm and not self.armed then self.armed = true; self.setText("Sure? Click again"); return end
+            CloseMenus()
+            e.fn()
+        end)
+        chip:Show()
+        y = y + 28
+    end
+    win.menu:SetSize(140, y + 4)
+    win.menu:ClearAllPoints()
+    if fromRight then win.menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2) else win.menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 20, -2) end
+    win.catcher:Show(); win.menu:Show()
+end
+
+local function ChatMenu(key)
+    local c = Chat(key)
+    if not c then return end
+    local entries = {
+        { label = c.pinned and "Unpin" or "Pin", fn = function() c.pinned = not c.pinned; RefreshList() end },
+        { label = c.muted and "Unmute" or "Mute", fn = function() c.muted = not c.muted; RefreshList(); UpdateButton() end },
+        { label = "Open in own window", fn = function() UI.Popout(c.name) end },
+        { label = "Mark unread", fn = function() Store.MarkUnread(DB(), c.name); RefreshList(); UpdateButton() end },
+        { label = "Folder: " .. (c.folder or "Other"), fn = function()
+            local at = 0
+            for i, f in ipairs(Store.FOLDERS) do if f == (c.folder or "Other") then at = i end end
+            c.folder = Store.FOLDERS[at % #Store.FOLDERS + 1]
+            RefreshList()
+        end },
+        { label = "Forget chat", confirm = true, fn = function()
+            Store.Forget(DB(), c.name)
+            if selected == key then selected = nil end
+            UI.Changed(nil, false)
+        end },
+    }
+    local row
+    for _, r in ipairs(win.rows) do if r.key == key and r:IsShown() then row = r end end
+    ShowMenu(row or win.listHolder, entries)
+end
+
+--------------------------------------------------------------------------------
+-- Drawing the chat list
+--------------------------------------------------------------------------------
+local function IsTyping(key) return Typing.Is(addon.typingState, key, GT()) end
+
+function RefreshList()
+    if not (win and win:IsShown()) then return end
+    local list = Store.List(DB(), filter, search, folder)
+    local now = addon.Now()
+    for i, c in ipairs(list) do
+        local r = win.rows[i]
+        if not r then
+            r = CreateFrame("Button", nil, win.listHolder)
+            r:SetSize(158, ROW_H)
+            r:EnableMouse(true)
+            if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+            r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
+            r.stripe = r:CreateTexture(nil, "BORDER")
+            r.stripe:SetPoint("TOPLEFT"); r.stripe:SetPoint("BOTTOMLEFT"); r.stripe:SetWidth(3)
+            r.dot = r:CreateTexture(nil, "ARTWORK"); r.dot:SetSize(7, 7); r.dot:SetPoint("TOPLEFT", 9, -12)
+            r.name = Fnt(r:CreateFontString(nil, "OVERLAY"), 13, C.text)
+            r.name:SetPoint("TOPLEFT", 20, -7); r.name:SetWidth(80); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
+            r.ago = Fnt(r:CreateFontString(nil, "OVERLAY"), 10, C.muted)
+            r.ago:SetPoint("TOPRIGHT", -8, -9)
+            r.sub = Fnt(r:CreateFontString(nil, "OVERLAY"), 11, C.muted)
+            r.sub:SetPoint("BOTTOMLEFT", 10, 7); r.sub:SetWidth(112); r.sub:SetJustifyH("LEFT"); r.sub:SetWordWrap(false)
+            r.badge = r:CreateTexture(nil, "ARTWORK"); r.badge:SetSize(18, 14); r.badge:SetPoint("BOTTOMRIGHT", -8, 7); Tint(r.badge, C.teal, 1)
+            r.count = Fnt(r:CreateFontString(nil, "OVERLAY"), 10, { 0.02, 0.2, 0.17 }, "OUTLINE")
+            r.count:SetPoint("CENTER", r.badge, "CENTER")
+            r:SetScript("OnEnter", function(self) if self.key ~= selected then Tint(self.bg, { 1, 1, 1 }, 0.06) end end)
+            r:SetScript("OnLeave", function(self) if self.key ~= selected then Tint(self.bg, { 1, 1, 1 }, 0) end end)
+            r:SetScript("OnClick", function(self, button)
+                if button == "RightButton" then ChatMenu(self.key) else UI.Select(self.key) end
+            end)
+            win.rows[i] = r
+        end
+        r.key = c.key
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", win.listHolder, "TOPLEFT", 0, -(i - 1) * ROW_H)
+        local nc = NameColour(c)
+        r.name:SetText((c.pinned and "* " or "") .. Store.Display(c))
+        r.name:SetTextColor(nc[1], nc[2], nc[3])
+        r.ago:SetText(Store.Ago(now, c.last))
+        local online = Online(c.name)
+        if online == nil then r.dot:Hide() else r.dot:Show(); Tint(r.dot, online and C.green or C.muted, online and 1 or 0.5) end
+        if IsTyping(c.key) then
+            r.sub:SetText("typing..."); r.sub:SetTextColor(C.teal[1], C.teal[2], C.teal[3])
+        elseif (c.draft or "") ~= "" and c.key ~= selected then
+            r.sub:SetText("Draft: " .. c.draft); r.sub:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+        else
+            r.sub:SetText(Store.Preview(c))
+            local unread = (c.unread or 0) > 0
+            r.sub:SetTextColor(unread and C.text[1] or C.muted[1], unread and C.text[2] or C.muted[2], unread and C.text[3] or C.muted[3])
+        end
+        local unread = c.unread or 0
+        r.badge:SetShown(unread > 0 and not c.muted)
+        r.count:SetText(unread > 0 and not c.muted and tostring(unread > 99 and 99 or unread) or "")
+        if c.key == selected then Tint(r.bg, C.select, 1); Tint(r.stripe, C.gold, 1)
+        else Tint(r.bg, { 1, 1, 1 }, 0); Tint(r.stripe, C.gold, 0) end
+        r:Show()
+    end
+    for i = #list + 1, #win.rows do win.rows[i]:Hide() end
+    win.listHolder:SetHeight(math.max(#list * ROW_H, 10))
+    win.listEmpty:SetShown(#list == 0)
+    win.listEmpty:SetText(filter == "all" and folder == "all" and search == "" and "No chats yet.\nType a name above and press Enter." or "Nothing here.")
+end
+
+--------------------------------------------------------------------------------
+-- Drawing the messages
+--------------------------------------------------------------------------------
+local function Bubble(i)
+    local b = win.bubbles[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, win.msgHolder)
+    b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints()
+    b.quote = Fnt(b:CreateFontString(nil, "OVERLAY"), 10, C.muted)
+    b.quote:SetPoint("TOPLEFT", 8, -5); b.quote:SetJustifyH("LEFT"); b.quote:SetWordWrap(false)
+    b.text = Fnt(b:CreateFontString(nil, "OVERLAY"), 13, C.text)
+    b.text:SetJustifyH("LEFT")
+    b.time = Fnt(b:CreateFontString(nil, "OVERLAY"), 9, C.muted)
+    b.time:SetPoint("BOTTOMRIGHT", -8, 4)
+    b.r1 = b:CreateTexture(nil, "OVERLAY"); b.r1:SetSize(13, 13); b.r1:SetPoint("BOTTOMLEFT", 8, 3)
+    b.r2 = b:CreateTexture(nil, "OVERLAY"); b.r2:SetSize(13, 13); b.r2:SetPoint("BOTTOMLEFT", 24, 3)
+    -- a card under an item link: its picture and name, tooltip on hover
+    b.card = CreateFrame("Button", nil, b)
+    b.card:SetHeight(24)
+    b.card.bg = b.card:CreateTexture(nil, "BACKGROUND"); b.card.bg:SetAllPoints(); Tint(b.card.bg, { 0, 0, 0 }, 0.28)
+    b.card.icon = b.card:CreateTexture(nil, "ARTWORK"); b.card.icon:SetSize(18, 18); b.card.icon:SetPoint("LEFT", 3, 0)
+    b.card.name = Fnt(b.card:CreateFontString(nil, "OVERLAY"), 11, C.text)
+    b.card.name:SetPoint("LEFT", b.card.icon, "RIGHT", 6, 0); b.card.name:SetJustifyH("LEFT"); b.card.name:SetWordWrap(false)
+    b.card:SetScript("OnEnter", function(self)
+        if self.link and GameTooltip then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); pcall(GameTooltip.SetHyperlink, GameTooltip, self.link); GameTooltip:Show() end
+    end)
+    b.card:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b.card:SetScript("OnClick", function(self) if self.loc then addon.GoTo(self.loc) end end)
+    b:SetScript("OnClick", function(self) UI.BubbleMenu(self) end)
+    win.bubbles[i] = b
+    return b
+end
+
+local function ItemIcon(id)
+    local icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
+    return icon or 134400
+end
+
+-- sets a bubble's words, quote, item card and reactions, and returns its height
+local function Fill(b, m, showTime)
+    local text = Store.Stickerize(m.text, 28)
+    if m.pinned then text = "|cfff5c761*|r " .. text end
+    if m.from and not m.out then text = "|cff67d8c8" .. m.from .. "|r\n" .. text end
+    local qh = m.quote and 14 or 0
+    b.quote:SetShown(m.quote ~= nil)
+    if m.quote then b.quote:SetText("> " .. m.quote) end
+    b.text:ClearAllPoints(); b.text:SetPoint("TOPLEFT", 8, -(6 + qh))
+    b.text:SetWidth(MAXW)
+    b.text:SetText(text)
+    local w = math.min(math.ceil(b.text:GetStringWidth() or 40), MAXW)
+    local link, linkName = m.text:match("|H(item:[^|]+)|h%[([^%]]+)%]|h")
+    if m.unsent then link = nil end
+    local loc = (not m.unsent) and m.loc or nil
+    if m.quote then w = math.max(w, math.min(math.ceil(b.quote:GetStringWidth() or 40), MAXW)) end
+    w = math.max(w, 44, (link or loc) and 150 or 0)
+    b.text:SetWidth(w + 2)
+    if m.quote then b.quote:SetWidth(w) end
+    local th = b.text:GetStringHeight() or 14
+    local cardH = 0
+    if link or loc then
+        cardH = 28
+        b.card.link, b.card.loc = link, loc
+        if loc then b.card.icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01"); b.card.name:SetText("Show me on the map")
+        else b.card.icon:SetTexture(ItemIcon(tonumber(link:match("item:(%d+)")) or 0)); b.card.name:SetText(linkName) end
+        b.card:SetWidth(w); b.card:ClearAllPoints(); b.card:SetPoint("TOPLEFT", 8, -(6 + qh + th + 4)); b.card:Show()
+    else b.card:Hide() end
+    local reacts = m.reacts
+    local bottom = (showTime or reacts) and 16 or 5
+    local function Mark(tex, code)
+        if code and Store.IsReaction(code) then tex:SetTexture(ART .. "stickers\\" .. code); tex:Show() else tex:Hide() end
+    end
+    Mark(b.r1, reacts and reacts.mine); Mark(b.r2, reacts and reacts.theirs)
+    if reacts and reacts.mine and not reacts.theirs then b.r1:SetPoint("BOTTOMLEFT", 8, 3) end
+    local h = 6 + qh + th + cardH + bottom
+    b:SetSize(w + 16, h)
+    if m.unsent then
+        Tint(b.bg, C.card, 0.5); b.text:SetTextColor(C.muted[1], C.muted[2], C.muted[3]); b.time:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+    elseif m.out then
+        Tint(b.bg, C.gold, 1)
+        b.text:SetTextColor(C.goldDark[1], C.goldDark[2], C.goldDark[3]); b.time:SetTextColor(0.42, 0.33, 0.12)
+    else
+        Tint(b.bg, C.card, 1)
+        b.text:SetTextColor(C.text[1], C.text[2], C.text[3]); b.time:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+    end
+    if m.unsent then b.text:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
+    b.time:SetText(showTime and Store.Clock(m.t) or "")
+    b.m = m
+    return h
+end
+
+local function Place(f, y, out, h)
+    f:ClearAllPoints()
+    f:SetPoint(out and "TOPRIGHT" or "TOPLEFT", win.msgHolder, out and "TOPRIGHT" or "TOPLEFT", out and -4 or 4, -y)
+    f:Show()
+    return y + h + 6
+end
+
+local function Strip(i)
+    local s = win.strips[i]
+    if s then return s end
+    s = Fnt(win.msgHolder:CreateFontString(nil, "OVERLAY"), 10, C.muted)
+    win.strips[i] = s
+    return s
+end
+
+local function RenderHeader(c)
+    if not c then
+        win.headName:SetText(""); win.headSub:SetText(""); win.pin:Hide(); win.mute:Hide(); win.find:Hide(); win.more:Hide()
+        return
+    end
+    local nc = NameColour(c)
+    win.headName:SetText(Store.Display(c)); win.headName:SetTextColor(nc[1], nc[2], nc[3])
+    if IsTyping(c.key) then
+        win.headSub:SetText("typing..."); win.headSub:SetTextColor(C.teal[1], C.teal[2], C.teal[3])
+    elseif c.away then
+        win.headSub:SetText("Away: " .. Store.Snippet(c.away)); win.headSub:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+    elseif Store.Pinned(c) then
+        win.headSub:SetText("Pinned: " .. Store.Snippet((Store.Pinned(c).text))); win.headSub:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+    elseif c.group then
+        win.headSub:SetText(#c.group.members .. " people"); win.headSub:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+    else
+        win.headSub:SetText(#c.msgs .. (#c.msgs == 1 and " message" or " messages")); win.headSub:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+    end
+    win.pin:Show(); win.mute:Show(); win.find:Show(); win.more:Show()
+    win.pin.setText(c.pinned and "Pinned" or "Pin"); win.pin.light(c.pinned)
+    win.mute.setText(c.muted and "Muted" or "Mute"); win.mute.light(c.muted)
+end
+
+local function UpdateSmart(c)
+    for _, chip in ipairs(win.smart) do chip:Hide() end
+    if not c then return end
+    local last = c.msgs[#c.msgs]
+    if not last or last.out or last.unsent then return end
+    local x, n = 12, 0
+    for _, s in ipairs(Store.Suggest(last.text)) do
+        if n >= 3 then break end
+        local text = Store.Expand(s, Context(c))
+        if text and text ~= "" then
+            n = n + 1
+            local chip = win.smart[n]
+            local w = math.min(200, 18 + 6 * #text)
+            chip.reply = text
+            chip.setText(#text > 30 and (text:sub(1, 28) .. "..") or text)
+            chip:SetWidth(w)
+            chip:ClearAllPoints(); chip:SetPoint("BOTTOMLEFT", x, 76); chip:Show()
+            x = x + w + 6
+        end
+    end
+end
+
+function RenderMessages()
+    if not win then return end
+    local c = selected and Chat(selected)
+    RenderHeader(c)
+    UpdateSmart(c)
+    for _, b in ipairs(win.bubbles) do b:Hide() end
+    for _, s in ipairs(win.strips) do s:Hide() end
+    win.divider:Hide(); win.typingBubble:Hide()
+    if not c then
+        win.empty:Show(); win.msgHolder:SetHeight(10)
+        return
+    end
+    win.empty:Hide()
+    local only, found = Store.Find(c, findQ)
+    local first = math.max(1, #c.msgs - 79)
+    local items = Store.Layout(c, first, addon.Now(), win.newFrom, only)
+    if only and found == 0 then
+        local s = Strip(1); s:SetText("Nothing matches."); s:ClearAllPoints(); s:SetPoint("TOP", win.msgHolder, "TOP", 0, -10); s:Show()
+    end
+    local y, used, strips = 4, 0, (only and found == 0) and 1 or 0
+    for _, it in ipairs(items) do
+        if it.kind == "new" then
+            win.divider:ClearAllPoints()
+            win.divider:SetPoint("TOPLEFT", win.msgHolder, "TOPLEFT", 4, -y)
+            win.divider:SetPoint("TOPRIGHT", win.msgHolder, "TOPRIGHT", -4, -y)
+            win.divider:Show()
+            y = y + 20
+        elseif it.kind == "day" then
+            strips = strips + 1
+            local s = Strip(strips)
+            s:SetText(it.text); s:ClearAllPoints(); s:SetPoint("TOP", win.msgHolder, "TOP", 0, -y); s:SetTextColor(C.muted[1], C.muted[2], C.muted[3]); s:Show()
+            y = y + 18
+        elseif it.kind == "msg" then
+            used = used + 1
+            local b = Bubble(used)
+            if it.tight then y = y - 4 end
+            local h = Fill(b, it.m, it.showTime)
+            y = Place(b, y, it.m.out, h)
+        elseif it.kind == "status" then
+            strips = strips + 1
+            local s = Strip(strips)
+            s:SetText(it.text); s:ClearAllPoints(); s:SetPoint("TOPRIGHT", win.msgHolder, "TOPRIGHT", -8, -(y - 4))
+            if it.failed then s:SetTextColor(C.red[1], C.red[2], C.red[3]) else s:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
+            s:Show()
+            y = y + 14
+        end
+    end
+    if not only and IsTyping(c.key) then
+        local tb = win.typingBubble
+        local h = Fill(tb, { text = "...", out = false, t = 0 }, false)
+        y = Place(tb, y, false, h)
+    end
+    win.msgHolder:SetHeight(y + 4)
+    After(0.02, function()
+        if win and win.scroll.GetVerticalScrollRange and not only then win.scroll:SetVerticalScroll(win.scroll:GetVerticalScrollRange() or 0) end
+    end)
+end
+
+local function UpdateCounter()
+    local n = #(win.edit:GetText() or "")
+    win.counter:SetText(n .. " / " .. Store.LIMIT)
+    win.counter:SetTextColor(n >= Store.LIMIT and C.red[1] or C.muted[1], n >= Store.LIMIT and C.red[2] or C.muted[2], n >= Store.LIMIT and C.red[3] or C.muted[3])
+end
+
+local function UpdateReplyChip()
+    if replyTo then win.replyChip.setText("Reply: " .. Store.Snippet(replyTo.text):sub(1, 22) .. "  x"); win.replyChip:Show()
+    else win.replyChip:Hide() end
+end
+
+--------------------------------------------------------------------------------
+-- Actions
+--------------------------------------------------------------------------------
+local function Draft()
+    local c = selected and Chat(selected)
+    if not c then return end
+    local text = win.edit:GetText() or ""
+    Store.SetDraft(DB(), c.name, text)
+    addon.TypingOut(c.name, text ~= "")
+    local has = text ~= ""
+    if has ~= win.hadDraft then win.hadDraft = has; RefreshList() end
+end
+
+local function SendNow()
+    local c = selected and Chat(selected)
+    if not c then return end
+    local raw = win.edit:GetText() or ""
+    if raw == "" then return end
+    local text, missing = Store.Expand(raw, Context(c))
+    if not text then addon.Print("Can't fill in {" .. missing .. "} right now. Edit the message and try again."); return end
+    if #text > Store.LIMIT then addon.Print("That's over " .. Store.LIMIT .. " characters. Shorten it and send again."); return end
+    addon.SendChat(c, text, replyTo and replyTo.h or nil)
+    replyTo = nil; UpdateReplyChip()
+    win.edit:SetText("")
+    win.edit.hint:Hide()
+    Store.SetDraft(DB(), c.name, "")
+    win.hadDraft = false
+    UpdateCounter()
+    win.edit:SetFocus()
+end
+
+function UI.BubbleMenu(b)
+    local c = selected and Chat(selected)
+    if not (c and type(b.m) == "table" and b.m.h) then return end
+    local bm = win.bmenu
+    bm.target = b.m
+    local isGroup = c.group ~= nil
+    for _, rb in ipairs(bm.reacts) do rb:SetShown(not isGroup) end
+    bm.reply:SetShown(not isGroup)
+    bm.pin.setText(b.m.pinned and "Unpin" or "Pin")
+    bm.unsend:SetShown(not isGroup and Store.CanUnsend(b.m, addon.Now()))
+    bm.go:SetShown(b.m.loc ~= nil and not b.m.unsent)
+    bm:ClearAllPoints()
+    bm:SetPoint("BOTTOM", b, "TOP", 0, 2)
+    win.catcher:Show(); bm:Show()
+end
+
+function UI.Select(key)
+    if not win then return end
+    local c = key and Chat(key)
+    selected = c and key or nil
+    replyTo = nil; UpdateReplyChip()
+    win.panel:Hide()
+    findQ = ""; win.findBox:Hide(); win.findEdit:SetText("")
+    win.find.light(false)
+    win.scroll:ClearAllPoints(); win.scroll:SetPoint("TOPLEFT", 8, -56); win.scroll:SetPoint("BOTTOMRIGHT", -26, 112)
+    win.newFrom = nil
+    if c then
+        local unread = c.unread or 0
+        if unread > 0 then win.newFrom = math.max(1, #c.msgs - unread + 1) end
+        Store.Read(DB(), c.name)
+        if unread > 0 then addon.Receipt(c) end
+    end
+    win.edit:SetText(c and c.draft or "")
+    win.edit.hint:SetShown((win.edit:GetText() or "") == "")
+    win.edit.hint:SetText(c and "Write a message" or "Pick a chat first")
+    win.hadDraft = c and (c.draft or "") ~= ""
+    UpdateCounter()
+    RenderMessages()
+    RefreshList()
+    UpdateButton()
+end
+
+function UI.Open(name)
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then UI.Toggle(); return end
+    name = name:sub(1, 1):upper() .. name:sub(2):lower()
+    win = win or UI.Build()
+    local c = Store.Chat(DB(), name, true)
+    if (c.last or 0) == 0 then c.last = addon.Now() end
+    win:Show()
+    UI.Select(c.key)
+    win.edit:SetFocus()
+end
+
+function UI.OpenKey(key)
+    if not Chat(key) then return end
+    win = win or UI.Build()
+    win:Show()
+    UI.Select(key)
+    win.edit:SetFocus()
+end
+
+function UI.Toggle()
+    win = win or UI.Build()
+    if win:IsShown() then win:Hide(); return end
+    win:Show()
+    local pick = selected and Chat(selected) and selected
+    if not pick then
+        local list = Store.List(DB(), "all", "", "all")
+        pick = list[1] and list[1].key
+    end
+    UI.Select(pick)
+end
+
+local PopsChanged
+function UI.IsViewing(key)
+    if win ~= nil and win:IsShown() and selected == key then return true end
+    local p = key and UI.pops and UI.pops[key]
+    return p ~= nil and p:IsShown()
+end
+
+function UI.Changed(key, viewing)
+    UpdateButton()
+    if PopsChanged then PopsChanged(key) end
+    if not (win and win:IsShown()) then return end
+    if selected and not Chat(selected) then selected = nil end
+    if key == nil or key == selected then
+        if viewing and selected then win.newFrom = nil end
+        RenderMessages()
+    end
+    RefreshList()
+end
+
+function UI.TypingChanged(key)
+    if PopsChanged then PopsChanged(key) end
+    if not (win and win:IsShown()) then return end
+    RefreshList()
+    if key == selected then RenderMessages() end
+end
+
+function UI.OptionsChanged()
+    UpdateButton()
+    if win then
+        local fo = addon.Opt("focus")
+        win.quiet.setText(fo and (fo == "Do not disturb" and "DND" or fo) or (addon.Opt("dnd") and "DND" or "Quiet"))
+        win.quiet.light(fo ~= nil or addon.Opt("dnd"))
+    end
+end
+
+--------------------------------------------------------------------------------
+-- The window
+--------------------------------------------------------------------------------
+local EMOTICONS = { "<3", ":)", ":D", ";)", ":P", ":(", "xD", ":O", "o7", "gg", "<3<3", ":3" }
+local RAID = { "{skull}", "{star}", "{x}", "{square}", "{circle}", "{triangle}", "{diamond}", "{moon}" }
+
+function UI.Build()
+    local f = CreateFrame("Frame", ADDON .. "_Window", UIParent)
+    f:SetSize(640, 440)
+    f:SetPoint("CENTER", 0, 20)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f.rows, f.bubbles, f.strips = {}, {}, {}
+    local bg = f:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); Tint(bg, C.panel, 0.97)
+    Edges(f, C.edge)
+    local bar = f:CreateTexture(nil, "ARTWORK")
+    bar:SetPoint("TOPLEFT", 1, -1); bar:SetPoint("TOPRIGHT", -1, -1); bar:SetHeight(31); Tint(bar, { 0.08, 0.10, 0.17 }, 1)
+    local logo = f:CreateTexture(nil, "OVERLAY")
+    logo:SetSize(22, 22); logo:SetPoint("TOPLEFT", 10, -5); logo:SetTexture(ART .. "icon")
+    local title = Fnt(f:CreateFontString(nil, "OVERLAY"), 16, C.gold, "OUTLINE")
+    title:SetPoint("LEFT", logo, "RIGHT", 6, 0); title:SetText("Heyo")
+    local close = Chip(f, "x", 26, false, function() f:Hide() end)
+    close:SetPoint("TOPRIGHT", -6, -4)
+    f.quiet = Chip(f, "Quiet", 78, false, function(self)
+        local entries = { { label = (addon.Opt("focus") == nil and "> " or "") .. "Focus: off", fn = function() addon.SetFocus(nil) end } }
+        for _, name in ipairs(Store.FOCUS_ORDER) do
+            entries[#entries + 1] = { label = (addon.Opt("focus") == name and "> " or "") .. name, fn = function() addon.SetFocus(name); if name == "Do not disturb" then addon.GetDB().opts.dnd = true end end }
+        end
+        ShowMenu(self, entries, true)
+    end)
+    f.quiet:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    f.quiet.light(addon.Opt("dnd") or addon.Opt("focus") ~= nil)
+
+    -- the sidebar
+    local side = CreateFrame("Frame", nil, f)
+    side:SetPoint("TOPLEFT", 1, -33); side:SetPoint("BOTTOMLEFT", 1, 1); side:SetWidth(190)
+    local sbg = side:CreateTexture(nil, "BACKGROUND"); sbg:SetAllPoints(); Tint(sbg, C.side, 1)
+    local divide = side:CreateTexture(nil, "BORDER")
+    divide:SetPoint("TOPRIGHT"); divide:SetPoint("BOTTOMRIGHT"); divide:SetWidth(1); Tint(divide, C.edge, 1)
+
+    local sbox, seb = Field(side, 170, "Find a chat, or type a name")
+    sbox:SetPoint("TOPLEFT", 10, -8)
+    seb:SetScript("OnTextChanged", function(self, user)
+        self.hint:SetShown((self:GetText() or "") == "")
+        if not user then return end
+        search = self:GetText() or ""
+        RefreshList()
+    end)
+    seb:SetScript("OnEnterPressed", function(self)
+        local typed = (self:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        self:SetText(""); self:ClearFocus(); search = ""
+        if typed ~= "" then
+            local list = Store.List(DB(), "all", typed, "all")
+            if #list == 1 then UI.Open(list[1].name) else UI.Open(typed) end
+        else RefreshList() end
+    end)
+    f.search = seb
+
+    f.filters = {}
+    local fx = 10
+    for _, spec in ipairs({ { "all", "All", 40 }, { "unread", "Unread", 60 }, { "drafts", "Drafts", 56 } }) do
+        local chip = Chip(side, spec[2], spec[3], false, function() filter = spec[1]; for k, c in pairs(f.filters) do c.light(k == filter) end; RefreshList() end)
+        chip:SetPoint("TOPLEFT", fx, -42)
+        f.filters[spec[1]] = chip
+        fx = fx + spec[3] + 6
+    end
+    f.filters.all.light(true)
+    local newGroup = Chip(side, "Group", 56, false, function() UI.ShowPanel("newgroup") end)
+    newGroup:SetPoint("TOPLEFT", 124, -70)
+    f.folderChip = Chip(side, "Folder: All", 108, false, function()
+        local order = { "all" }
+        for _, name in ipairs(Store.FOLDERS) do order[#order + 1] = name end
+        local at = 1
+        for i, name in ipairs(order) do if name == folder then at = i end end
+        folder = order[at % #order + 1]
+        f.folderChip.setText("Folder: " .. (folder == "all" and "All" or folder)); f.folderChip.light(folder ~= "all")
+        RefreshList()
+    end)
+    f.folderChip:SetPoint("TOPLEFT", 10, -70)
+
+    local lscroll = CreateFrame("ScrollFrame", nil, side, "UIPanelScrollFrameTemplate")
+    lscroll:SetPoint("TOPLEFT", 6, -102); lscroll:SetPoint("BOTTOMRIGHT", -24, 8)
+    f.listHolder = CreateFrame("Frame", nil, lscroll)
+    f.listHolder:SetSize(158, 100)
+    lscroll:SetScrollChild(f.listHolder)
+    f.listEmpty = Fnt(side:CreateFontString(nil, "OVERLAY"), 11, C.muted)
+    f.listEmpty:SetPoint("TOP", side, "TOP", 0, -130); f.listEmpty:SetWidth(160); f.listEmpty:SetJustifyH("CENTER")
+
+    -- the conversation
+    local pane = CreateFrame("Frame", nil, f)
+    pane:SetPoint("TOPLEFT", side, "TOPRIGHT", 0, 0); pane:SetPoint("BOTTOMRIGHT", -1, 1)
+    f.headName = Fnt(pane:CreateFontString(nil, "OVERLAY"), 15, C.text, "OUTLINE")
+    f.headName:SetPoint("TOPLEFT", 14, -9)
+    f.headSub = Fnt(pane:CreateFontString(nil, "OVERLAY"), 11, C.muted)
+    f.headSub:SetPoint("TOPLEFT", 14, -29)
+    f.pin = Chip(pane, "Pin", 56, false, function()
+        local c = selected and Chat(selected); if not c then return end
+        c.pinned = not c.pinned; RenderHeader(c); RefreshList()
+    end)
+    f.pin:SetPoint("TOPRIGHT", -10, -9)
+    f.mute = Chip(pane, "Mute", 56, false, function()
+        local c = selected and Chat(selected); if not c then return end
+        c.muted = not c.muted; RenderHeader(c); RefreshList(); UpdateButton()
+    end)
+    f.mute:SetPoint("RIGHT", f.pin, "LEFT", -6, 0)
+    f.find = Chip(pane, "Find", 50, false, function()
+        local on = not f.findBox:IsShown()
+        f.findBox:SetShown(on); f.find.light(on)
+        f.scroll:ClearAllPoints()
+        f.scroll:SetPoint("TOPLEFT", 8, on and -86 or -56); f.scroll:SetPoint("BOTTOMRIGHT", -26, 112)
+        if on then f.findEdit:SetFocus() else findQ = ""; f.findEdit:SetText(""); RenderMessages() end
+    end)
+    f.find:SetPoint("RIGHT", f.mute, "LEFT", -6, 0)
+    f.more = Chip(pane, "More", 46, false, function(self) UI.MoreMenu(self) end)
+    f.more:SetPoint("RIGHT", f.find, "LEFT", -6, 0)
+    local hline = pane:CreateTexture(nil, "BORDER")
+    hline:SetPoint("TOPLEFT", 0, -50); hline:SetPoint("TOPRIGHT", 0, -50); hline:SetHeight(1); Tint(hline, C.edge, 1)
+
+    local fbox, fedit = Field(pane, 300, "Search this chat")
+    fbox:SetPoint("TOPLEFT", 10, -54)
+    fbox:Hide()
+    fedit:SetScript("OnTextChanged", function(self, user)
+        self.hint:SetShown((self:GetText() or "") == "")
+        if user then findQ = self:GetText() or ""; RenderMessages() end
+    end)
+    f.findBox, f.findEdit = fbox, fedit
+
+    f.scroll = CreateFrame("ScrollFrame", nil, pane, "UIPanelScrollFrameTemplate")
+    f.scroll:SetPoint("TOPLEFT", 8, -56); f.scroll:SetPoint("BOTTOMRIGHT", -26, 112)
+    f.msgHolder = CreateFrame("Frame", nil, f.scroll)
+    f.msgHolder:SetSize(410, 100)
+    f.scroll:SetScrollChild(f.msgHolder)
+    f.empty = Fnt(pane:CreateFontString(nil, "OVERLAY"), 13, C.muted)
+    f.empty:SetPoint("CENTER", pane, "CENTER", 0, 20); f.empty:SetWidth(300); f.empty:SetJustifyH("CENTER")
+    f.empty:SetText("Pick a chat on the left, or type a name in the search box and press Enter.")
+    f.divider = CreateFrame("Frame", nil, f.msgHolder)
+    f.divider:SetHeight(14)
+    local dl, dr = f.divider:CreateTexture(nil, "BACKGROUND"), f.divider:CreateTexture(nil, "BACKGROUND")
+    local dt = Fnt(f.divider:CreateFontString(nil, "OVERLAY"), 10, C.teal)
+    dt:SetPoint("CENTER"); dt:SetText("New")
+    dl:SetPoint("LEFT"); dl:SetPoint("RIGHT", dt, "LEFT", -8, 0); dl:SetHeight(1); Tint(dl, C.teal, 0.5)
+    dr:SetPoint("RIGHT"); dr:SetPoint("LEFT", dt, "RIGHT", 8, 0); dr:SetHeight(1); Tint(dr, C.teal, 0.5)
+    f.divider:Hide()
+    local tb = CreateFrame("Button", nil, f.msgHolder)
+    tb.bg = tb:CreateTexture(nil, "BACKGROUND"); tb.bg:SetAllPoints()
+    tb.text = Fnt(tb:CreateFontString(nil, "OVERLAY"), 13, C.text); tb.text:SetPoint("TOPLEFT", 8, -6)
+    tb.quote = Fnt(tb:CreateFontString(nil, "OVERLAY"), 10, C.muted)
+    tb.time = Fnt(tb:CreateFontString(nil, "OVERLAY"), 9, C.muted); tb.time:SetPoint("BOTTOMRIGHT", -8, 4)
+    tb.r1 = tb:CreateTexture(nil, "OVERLAY"); tb.r2 = tb:CreateTexture(nil, "OVERLAY")
+    tb.card = CreateFrame("Button", nil, tb); tb.card.icon = tb.card:CreateTexture(nil, "ARTWORK"); tb.card.name = tb.card:CreateFontString(nil, "OVERLAY"); tb.card.bg = tb.card:CreateTexture(nil, "BACKGROUND")
+    tb:Hide()
+    f.typingBubble = tb
+
+    -- quick replies, the reply box and Send
+    local qx = 12
+    for _, spec in ipairs({ { "/omw", 46 }, { "/price", 54 }, { "/thanks", 62 }, { "/loc", 42 } }) do
+        local chip = Chip(pane, spec[1], spec[2], false, function()
+            local c = selected and Chat(selected); if not c then return end
+            local text, missing = Store.Expand(spec[1], Context(c))
+            if not text then addon.Print("Can't fill in {" .. missing .. "} right now."); return end
+            f.edit:SetText(text); f.edit.hint:Hide()
+            UpdateCounter(); Draft(); f.edit:SetFocus()
+        end)
+        chip:SetPoint("BOTTOMLEFT", qx, 50)
+        qx = qx + spec[2] + 6
+    end
+    f.smart = {}
+    for i = 1, 3 do
+        local chip = Chip(pane, "", 100, false, function(self)
+            if type(self.reply) ~= "string" then return end
+            f.edit:SetText(self.reply); f.edit.hint:Hide()
+            UpdateCounter(); Draft(); f.edit:SetFocus()
+        end)
+        chip:Hide()
+        f.smart[i] = chip
+    end
+    f.replyChip = Chip(pane, "", 150, false, function() replyTo = nil; UpdateReplyChip() end)
+    f.replyChip:SetPoint("BOTTOMLEFT", qx + 4, 50)
+    f.replyChip.light(true)
+    f.replyChip:Hide()
+    f.counter = Fnt(pane:CreateFontString(nil, "OVERLAY"), 10, C.muted)
+    f.counter:SetPoint("BOTTOMRIGHT", -12, 56); f.counter:SetText("0 / " .. Store.LIMIT)
+
+    local rbox, edit = Field(pane, 330, "Pick a chat first")
+    rbox:SetPoint("BOTTOMLEFT", 10, 14)
+    edit:SetMaxBytes(Store.LIMIT)
+    f.edit = edit
+    edit:SetScript("OnTextChanged", function(self, user)
+        self.hint:SetShown((self:GetText() or "") == "")
+        UpdateCounter()
+        if user then Draft() end
+    end)
+    edit:SetScript("OnEnterPressed", function() SendNow() end)
+    edit:SetScript("OnTabPressed", function(self)
+        local c = selected and Chat(selected)
+        if c and Store.IsShortcut(self:GetText()) then
+            local text = Store.Expand(self:GetText(), Context(c))
+            if text then self:SetText(text); self:SetCursorPosition(#text); Draft() end
+        end
+    end)
+    local face = Chip(pane, ":)", 32, false, function()
+        if f.picker:IsShown() then f.picker:Hide(); f.catcher:Hide() else f.catcher:Show(); f.picker:Show() end
+    end)
+    face:SetPoint("BOTTOMRIGHT", -70, 15); face:SetHeight(26)
+    local send = Chip(pane, "Send", 54, true, SendNow)
+    send:SetPoint("BOTTOMRIGHT", -10, 15)
+    send:SetHeight(26)
+
+    f.panel = UI.BuildPanel(f, pane)
+
+    -- popups: they sit above everything, with a clear sheet behind that closes them on a click elsewhere
+    f.catcher = CreateFrame("Button", nil, f)
+    f.catcher:SetAllPoints()
+    f.catcher:SetFrameLevel(f:GetFrameLevel() + 25)
+    f.catcher:SetScript("OnClick", CloseMenus)
+    f.catcher:Hide()
+
+    f.menu = CreateFrame("Frame", nil, f)
+    f.menu:SetFrameLevel(f:GetFrameLevel() + 30)
+    f.menu.bg = f.menu:CreateTexture(nil, "BACKGROUND"); f.menu.bg:SetAllPoints(); Tint(f.menu.bg, { 0.05, 0.065, 0.11 }, 0.99)
+    Edges(f.menu, C.gold)
+    f.menu.chips = {}
+    f.menu:Hide()
+
+    -- a click on a bubble: react with a sticker, or reply to it
+    f.bmenu = CreateFrame("Frame", nil, f)
+    f.bmenu:SetSize(5 * 30 + 6 + 54 + 12, 66)
+    f.bmenu.reacts = {}
+    f.bmenu:SetFrameLevel(f:GetFrameLevel() + 30)
+    f.bmenu.bg = f.bmenu:CreateTexture(nil, "BACKGROUND"); f.bmenu.bg:SetAllPoints(); Tint(f.bmenu.bg, { 0.05, 0.065, 0.11 }, 0.99)
+    Edges(f.bmenu, C.gold)
+    for i, code in ipairs(Store.REACTIONS) do
+        local rb = CreateFrame("Button", nil, f.bmenu)
+        rb:SetSize(26, 26); rb:SetPoint("TOPLEFT", 6 + (i - 1) * 30, -4)
+        f.bmenu.reacts[i] = rb
+        rb:SetFrameLevel(f.bmenu:GetFrameLevel() + 2)
+        rb.hl = rb:CreateTexture(nil, "BACKGROUND"); rb.hl:SetAllPoints(); Tint(rb.hl, { 1, 1, 1 }, 0)
+        local art = rb:CreateTexture(nil, "ARTWORK"); art:SetAllPoints(); art:SetTexture(ART .. "stickers\\" .. code)
+        rb:SetScript("OnEnter", function() Tint(rb.hl, { 1, 1, 1 }, 0.2) end)
+        rb:SetScript("OnLeave", function() Tint(rb.hl, { 1, 1, 1 }, 0) end)
+        rb:SetScript("OnClick", function()
+            local c = selected and Chat(selected)
+            local m = f.bmenu.target
+            CloseMenus()
+            if c and type(m) == "table" and type(m.h) == "string" then addon.React(c, m, code); RenderMessages() end
+        end)
+    end
+    local reply = Chip(f.bmenu, "Reply", 54, false, function()
+        local m = f.bmenu.target
+        CloseMenus()
+        if type(m) == "table" and type(m.h) == "string" then replyTo = m; UpdateReplyChip(); f.edit:SetFocus() end
+    end)
+    reply:SetPoint("TOPRIGHT", -6, -5)
+    f.bmenu.reply = reply
+    f.bmenu.pin = Chip(f.bmenu, "Pin", 62, false, function()
+        local c, m = selected and Chat(selected), f.bmenu.target
+        CloseMenus()
+        if c and type(m) == "table" then Store.TogglePin(m); RenderMessages() end
+    end)
+    f.bmenu.pin:SetPoint("BOTTOMLEFT", 6, 5)
+    f.bmenu.unsend = Chip(f.bmenu, "Unsend", 66, false, function()
+        local c, m = selected and Chat(selected), f.bmenu.target
+        CloseMenus()
+        if c and type(m) == "table" and addon.Unsend(c, m) then RenderMessages(); RefreshList() end
+    end)
+    f.bmenu.unsend:SetPoint("BOTTOMLEFT", 74, 5)
+    f.bmenu.go = Chip(f.bmenu, "Go there", 70, false, function()
+        local m = f.bmenu.target
+        CloseMenus()
+        if type(m) == "table" and m.loc then addon.GoTo(m.loc) end
+    end)
+    f.bmenu.go:SetPoint("BOTTOMRIGHT", -6, 5)
+    f.bmenu:Hide()
+
+    -- stickers, faces and raid icons for the message
+    f.picker = CreateFrame("Frame", nil, f)
+    f.picker:SetSize(300, 156)
+    f.picker:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -10, 48)
+    f.picker:SetFrameLevel(f:GetFrameLevel() + 30)
+    f.picker.bg = f.picker:CreateTexture(nil, "BACKGROUND"); f.picker.bg:SetAllPoints(); Tint(f.picker.bg, { 0.05, 0.065, 0.11 }, 0.99)
+    Edges(f.picker, C.gold)
+    local function Insert(text)
+        f.edit:Insert(text)
+        Draft(); UpdateCounter(); f.edit:SetFocus()
+        CloseMenus()
+    end
+    for i, code in ipairs(Store.STICKERS) do
+        local sb = CreateFrame("Button", nil, f.picker)
+        sb:SetSize(34, 34); sb:SetPoint("TOPLEFT", 10 + (i - 1) * 40, -10)
+        sb:SetFrameLevel(f.picker:GetFrameLevel() + 2)
+        sb.hl = sb:CreateTexture(nil, "BACKGROUND"); sb.hl:SetAllPoints(); Tint(sb.hl, { 1, 1, 1 }, 0)
+        local art = sb:CreateTexture(nil, "ARTWORK"); art:SetAllPoints(); art:SetTexture(ART .. "stickers\\" .. code)
+        sb:SetScript("OnEnter", function() Tint(sb.hl, { 1, 1, 1 }, 0.2) end)
+        sb:SetScript("OnLeave", function() Tint(sb.hl, { 1, 1, 1 }, 0) end)
+        sb:SetScript("OnClick", function() Insert(":" .. code .. ":") end)
+    end
+    local function Grid(list, w, top, per)
+        for i, text in ipairs(list) do
+            local chip = Chip(f.picker, text, w, false, function() Insert(text .. " ") end)
+            chip:SetFrameLevel(f.picker:GetFrameLevel() + 2)
+            chip:SetPoint("TOPLEFT", 10 + ((i - 1) % per) * (w + 4), -(top + math.floor((i - 1) / per) * 28))
+        end
+    end
+    Grid(EMOTICONS, 44, 54, 6)
+    Grid(RAID, 64, 114, 4)
+    f.picker:Hide()
+
+    f:SetScript("OnHide", function()
+        CloseMenus()
+        local c = selected and Chat(selected)
+        if c then addon.TypingOut(c.name, false) end
+    end)
+    f:SetScript("OnShow", function() RefreshList() end)
+    if UISpecialFrames then table.insert(UISpecialFrames, ADDON .. "_Window") end
+    f:Hide()
+    return f
+end
+
+--------------------------------------------------------------------------------
+-- More: location, send later, shared items, contact card, groups
+--------------------------------------------------------------------------------
+function UI.MoreMenu(anchor)
+    local c = selected and Chat(selected)
+    if not (c and win) then return end
+    local entries = {}
+    local function Later(minutes)
+        return function()
+            local text = win.edit:GetText() or ""
+            if text == "" then addon.Print("Type the message first, then pick a time."); return end
+            local words = Store.Expand(text, Context(c))
+            if not words then addon.Print("Can't fill in that message right now."); return end
+            addon.Schedule(c, words, minutes)
+            win.edit:SetText(""); win.edit.hint:Show()
+            Store.SetDraft(DB(), c.name, "")
+            UpdateCounter(); RefreshList()
+        end
+    end
+    if not c.group then entries[#entries + 1] = { label = "Share my location", fn = function() addon.ShareLocation(c) end } end
+    entries[#entries + 1] = { label = "Send in 10 minutes", fn = Later(10) }
+    entries[#entries + 1] = { label = "Send in 1 hour", fn = Later(60) }
+    entries[#entries + 1] = { label = "Send in 8 hours", fn = Later(480) }
+    local n = Store.Later.Count(DB(), c.name)
+    if n > 0 then
+        entries[#entries + 1] = { label = "Cancel scheduled (" .. n .. ")", fn = function()
+            addon.Print("Cancelled " .. Store.Later.Cancel(DB(), c.name) .. " scheduled message(s).")
+        end }
+    end
+    entries[#entries + 1] = { label = "Shared items", fn = function() UI.ShowPanel("shared") end }
+    entries[#entries + 1] = { label = c.group and "Group info" or "Contact card", fn = function() UI.ShowPanel("card") end }
+    if c.group then
+        entries[#entries + 1] = { label = "Leave group", confirm = true, fn = function()
+            addon.LeaveGroup(c)
+            if selected == c.key then selected = nil end
+            UI.Changed(nil, false)
+            UI.Select(nil)
+        end }
+    end
+    ShowMenu(anchor, entries, true)
+end
+
+-- a sheet over the messages
+local PANEL_ROWS = 10
+function UI.BuildPanel(f, pane)
+    local p = CreateFrame("Frame", nil, pane)
+    p:SetPoint("TOPLEFT", 8, -56); p:SetPoint("BOTTOMRIGHT", -8, 50)
+    p:SetFrameLevel(f:GetFrameLevel() + 12)
+    p.bg = p:CreateTexture(nil, "BACKGROUND"); p.bg:SetAllPoints(); Tint(p.bg, C.panel, 1)
+    p:EnableMouse(true)
+    p.title = Fnt(p:CreateFontString(nil, "OVERLAY"), 14, C.gold, "OUTLINE"); p.title:SetPoint("TOPLEFT", 6, -6)
+    p.close = Chip(p, "Close", 54, false, function() p:Hide() end)
+    p.close:SetPoint("TOPRIGHT", -2, -2)
+    p.rows = {}
+    for i = 1, PANEL_ROWS do
+        local r = CreateFrame("Button", nil, p)
+        r:SetSize(390, 25); r:SetPoint("TOPLEFT", 4, -32 - (i - 1) * 26)
+        r:SetFrameLevel(p:GetFrameLevel() + 2)
+        r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints(); Tint(r.bg, { 1, 1, 1 }, 0.04)
+        r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(20, 20); r.icon:SetPoint("LEFT", 4, 0)
+        r.text = Fnt(r:CreateFontString(nil, "OVERLAY"), 12, C.text)
+        r.text:SetPoint("LEFT", 30, 0); r.text:SetWidth(350); r.text:SetJustifyH("LEFT"); r.text:SetWordWrap(false)
+        r:SetScript("OnEnter", function(self)
+            if self.link and GameTooltip then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); pcall(GameTooltip.SetHyperlink, GameTooltip, self.link); GameTooltip:Show() end
+        end)
+        r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        r:SetScript("OnClick", function(self) if self.loc then addon.GoTo(self.loc) end end)
+        r:Hide()
+        p.rows[i] = r
+    end
+    p.f1box, p.f1 = Field(p, 300, "")
+    p.f2box, p.f2 = Field(p, 300, "")
+    p.act = Chip(p, "Save", 64, true, function() UI.PanelAction() end)
+    p.f1:SetScript("OnEnterPressed", function() UI.PanelAction() end)
+    p.f2:SetScript("OnEnterPressed", function() UI.PanelAction() end)
+    p:Hide()
+    return p
+end
+
+function UI.PanelAction()
+    local p = win and win.panel
+    if not p then return end
+    if p.kind == "card" then
+        local c = selected and Chat(selected)
+        if not c then return end
+        local nick = (p.f1:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 20)
+        c.nick = nick ~= "" and nick or nil
+        p.f1:ClearFocus()
+        RenderMessages(); RefreshList()
+        UI.ShowPanel("card")
+    elseif p.kind == "newgroup" then
+        local list = {}
+        for who in (p.f2:GetText() or ""):gmatch("[^%s,]+") do list[#list + 1] = who end
+        local c = addon.NewGroup(p.f1:GetText() or "", list)
+        if c then
+            p.f1:SetText(""); p.f2:SetText(""); p:Hide()
+            UI.Select(c.key)
+        end
+    end
+end
+
+function UI.ShowPanel(kind)
+    if not win then return end
+    local p = win.panel
+    local c = selected and Chat(selected)
+    if kind ~= "newgroup" and not c then return end
+    CloseMenus()
+    p.kind = kind
+    for _, r in ipairs(p.rows) do r:Hide(); r.link = nil; r.loc = nil end
+    p.f1box:Hide(); p.f2box:Hide(); p.act:Hide()
+    local function Line(i, text, icon)
+        local r = p.rows[i]
+        if not r then return nil end
+        r.icon:SetTexture(icon); r.text:SetText(text); r:Show()
+        return r
+    end
+    if kind == "shared" then
+        p.title:SetText("Shared in " .. Store.Display(c))
+        local list = Store.Shared(c)
+        if #list == 0 then Line(1, "Nothing yet. Item links, places and stickers show up here.", nil) end
+        for i = 1, math.min(#list, PANEL_ROWS) do
+            local s = list[i]
+            local r
+            if s.kind == "item" then
+                r = Line(i, s.name .. (s.out and "   (you)" or ""), ItemIcon(tonumber(s.link:match("item:(%d+)")) or 0)); r.link = s.link
+            elseif s.kind == "place" then
+                r = Line(i, s.name .. "   - click to set a waypoint", "Interface\\Icons\\INV_Misc_Map_01"); r.loc = s.loc
+            else
+                Line(i, s.name .. (s.out and "   (you)" or ""), ART .. "stickers\\" .. s.code)
+            end
+        end
+    elseif kind == "card" then
+        p.title:SetText(c.group and ("Group: " .. Store.Display(c)) or Store.Display(c))
+        local n = 0
+        local function Add(text) n = n + 1; Line(n, text, nil) end
+        if c.group then
+            Add("Members: " .. #c.group.members)
+            for _, who in ipairs(c.group.members) do Add("  " .. who) end
+        else
+            Add("Name: " .. Store.Short(c.name))
+            if c.class then Add("Class: " .. c.class:sub(1, 1) .. c.class:sub(2):lower()) end
+            if c.first and c.first > 0 and date then Add("First message: " .. date("%b %d, %Y", c.first)) end
+            Add("Messages: " .. (c.total or #c.msgs))
+            if c.last and c.last > 0 then Add("Last message: " .. Store.Ago(addon.Now(), c.last) .. " ago") end
+            Add("Folder: " .. (c.folder or "Other") .. (c.pinned and ", pinned" or "") .. (c.muted and ", muted" or ""))
+            local on = Online(c.name)
+            if on ~= nil then Add("Friends list: " .. (on and "online" or "offline")) end
+            if addon.IsGuildmate(c.name) then Add("In your guild") end
+            p.f1box:ClearAllPoints(); p.f1box:SetPoint("BOTTOMLEFT", 6, 6)
+            p.f1box:Show(); p.f1:SetText(c.nick or ""); p.f1.hint:SetText("Nickname (only you see it)"); p.f1.hint:SetShown((c.nick or "") == "")
+            p.act:ClearAllPoints(); p.act:SetPoint("LEFT", p.f1box, "RIGHT", 6, 0); p.act.setText("Save"); p.act:Show()
+        end
+    elseif kind == "newgroup" then
+        p.title:SetText("New group")
+        Line(1, "Everyone needs Heyo. Members get an invite and can say yes.", nil)
+        p.f1box:ClearAllPoints(); p.f1box:SetPoint("TOPLEFT", 6, -66)
+        p.f2box:ClearAllPoints(); p.f2box:SetPoint("TOPLEFT", 6, -100)
+        p.f1box:Show(); p.f2box:Show()
+        p.f1:SetText(""); p.f1.hint:SetText("Group name"); p.f1.hint:Show()
+        p.f2:SetText(""); p.f2.hint:SetText("Members, e.g. Alice Bob Cara"); p.f2.hint:Show()
+        p.act:ClearAllPoints(); p.act:SetPoint("TOPLEFT", 6, -134); p.act.setText("Create"); p.act:Show()
+    end
+    p:Show()
+end
+
+--------------------------------------------------------------------------------
+-- Quick switch: a small box to jump to a chat by typing a few letters
+--------------------------------------------------------------------------------
+local pal
+local function PaletteFill()
+    local text = (pal.edit:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local list = Store.List(DB(), "all", text, "all")
+    local n = 0
+    for _, chip in ipairs(pal.rows) do chip:Hide(); chip.target = nil end
+    for i = 1, math.min(#list, 6) do
+        local c = list[i]
+        n = n + 1
+        local chip = pal.rows[n]
+        chip.target = { key = c.key }
+        chip.setText(Store.Display(c) .. ((c.unread or 0) > 0 and ("  (" .. c.unread .. ")") or ""))
+        chip:Show()
+    end
+    if text ~= "" and n < 6 and not Store.Chat(DB(), text) then
+        n = n + 1
+        local chip = pal.rows[n]
+        chip.target = { name = text }
+        chip.setText("Start a chat with " .. text)
+        chip:Show()
+    end
+end
+local function PalettePick(t)
+    if type(t) ~= "table" then return end
+    pal:Hide()
+    if type(t.key) == "string" then UI.OpenKey(t.key) elseif type(t.name) == "string" then UI.Open(t.name) end
+end
+function UI.Palette()
+    if not pal then
+        pal = CreateFrame("Frame", ADDON .. "_Palette", UIParent)
+        pal:SetSize(300, 54 + 6 * 28)
+        pal:SetPoint("TOP", UIParent, "TOP", 0, -160)
+        pal:SetFrameStrata("FULLSCREEN_DIALOG")
+        pal:SetClampedToScreen(true)
+        pal.bg = pal:CreateTexture(nil, "BACKGROUND"); pal.bg:SetAllPoints(); Tint(pal.bg, C.panel, 0.98)
+        Edges(pal, C.gold)
+        local box, edit = Field(pal, 280, "Jump to a chat")
+        box:SetPoint("TOPLEFT", 10, -10)
+        pal.edit = edit
+        pal.rows = {}
+        for i = 1, 6 do
+            local chip = Chip(pal, "", 280, false, function(self) PalettePick(self.target) end)
+            chip:SetPoint("TOPLEFT", 10, -44 - (i - 1) * 28)
+            pal.rows[i] = chip
+        end
+        edit:SetScript("OnTextChanged", function(self) self.hint:SetShown((self:GetText() or "") == ""); PaletteFill() end)
+        edit:SetScript("OnEnterPressed", function() PalettePick(pal.rows[1].target) end)
+        edit:SetScript("OnEscapePressed", function() pal:Hide() end)
+        pal:Hide()
+    end
+    if pal:IsShown() then pal:Hide(); return end
+    pal:Show()
+    pal.edit:SetText("")
+    PaletteFill()
+    pal.edit:SetFocus()
+end
+
+--------------------------------------------------------------------------------
+-- Effects: stickers float up the window for gg, <3 and lol
+--------------------------------------------------------------------------------
+local EFFECT_ART = { hearts = "heart", stars = "gg", laugh = "laugh" }
+local function Burst(frame, kind)
+    local fx = frame.fx
+    if not fx then
+        fx = CreateFrame("Frame", nil, frame)
+        fx:SetAllPoints()
+        fx:SetFrameLevel(frame:GetFrameLevel() + 40)
+        fx.p = {}
+        for i = 1, 14 do fx.p[i] = fx:CreateTexture(nil, "OVERLAY") end
+        fx:SetScript("OnUpdate", function(self, dt)
+            self.t = (self.t or 0) + (dt or 0)
+            local life = 1.8
+            if self.t >= life then self:Hide(); return end
+            local k = self.t / life
+            for _, tex in ipairs(self.p) do
+                tex:ClearAllPoints()
+                tex:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", tex.x0 + math.sin(self.t * tex.sway + tex.ph) * 14, tex.y0 + k * tex.rise)
+                tex:SetAlpha(k < 0.7 and 1 or (1 - k) / 0.3)
+            end
+        end)
+        frame.fx = fx
+    end
+    local w, h = frame:GetWidth() or 300, frame:GetHeight() or 300
+    for _, tex in ipairs(fx.p) do
+        tex:SetTexture(ART .. "stickers\\" .. (EFFECT_ART[kind] or "heart"))
+        local s = 18 + math.random(0, 16)
+        tex:SetSize(s, s)
+        tex.x0, tex.y0 = math.random(10, math.max(11, math.floor(w) - 40)), math.random(0, 40)
+        tex.rise = h * (0.6 + math.random() * 0.5)
+        tex.sway, tex.ph = 2 + math.random() * 3, math.random() * 6
+    end
+    fx.t = 0
+    fx:Show()
+end
+
+function UI.Effect(text, key)
+    if not addon.Opt("effects") then return end
+    local kind = Store.Effect(text)
+    if not kind then return end
+    local target
+    if win and win:IsShown() and selected == key then target = win
+    elseif UI.pops[key] and UI.pops[key]:IsShown() then target = UI.pops[key] end
+    if target then pcall(Burst, target, kind) end
+end
+--------------------------------------------------------------------------------
+-- Pop-out windows: one small window for one chat (up to three), plain text, with its own reply box
+--------------------------------------------------------------------------------
+local pops, popOrder = {}, {}
+UI.pops = pops
+local MAX_POPS = 3
+
+local function Hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255)) end
+
+local function PopRender(p)
+    local c = Chat(p.key)
+    if not c then p:Hide(); return end
+    local nc = NameColour(c)
+    p.name:SetText(Store.Display(c)); p.name:SetTextColor(nc[1], nc[2], nc[3])
+    if IsTyping(c.key) then p.sub:SetText("typing..."); p.sub:SetTextColor(C.teal[1], C.teal[2], C.teal[3])
+    elseif c.away then p.sub:SetText("Away: " .. Store.Snippet(c.away)); p.sub:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+    else p.sub:SetText(""); end
+    p.log:Clear()
+    local who = Hex(nc) .. Store.Display(c) .. "|r"
+    for i = math.max(1, #c.msgs - 39), #c.msgs do
+        local m = c.msgs[i]
+        p.log:AddMessage("|cff6b7490" .. Store.Clock(m.t) .. "|r " .. (m.out and "|cfff5c761You|r" or ((m.from and (Hex(C.teal) .. m.from .. "|r")) or who)) .. ": " .. Store.Stickerize(m.text, 16))
+    end
+    local last = c.msgs[#c.msgs]
+    if last and last.out and last.status == "failed" then p.log:AddMessage("|cffff7a6aNot delivered - they are offline|r") end
+end
+
+local function PopSend(p)
+    local c = Chat(p.key)
+    if not c then return end
+    local raw = p.edit:GetText() or ""
+    if raw == "" then return end
+    local text, missing = Store.Expand(raw, Context(c))
+    if not text then addon.Print("Can't fill in {" .. missing .. "} right now."); return end
+    if #text > Store.LIMIT then addon.Print("That's over " .. Store.LIMIT .. " characters. Shorten it and send again."); return end
+    addon.Send(c.name, text)
+    p.edit:SetText(""); p.edit.hint:Show()
+    Store.SetDraft(DB(), c.name, "")
+    p.edit:SetFocus()
+end
+
+local function ClosePop(p)
+    p:Hide()
+    local c = Chat(p.key)
+    if c then addon.TypingOut(c.name, false) end
+    for i, k in ipairs(popOrder) do if k == p.key then table.remove(popOrder, i); break end end
+end
+
+local function BuildPop(key)
+    local p = CreateFrame("Frame", nil, UIParent)
+    p.key = key
+    p:SetSize(310, 270)
+    p:SetFrameStrata("DIALOG")
+    p:SetClampedToScreen(true)
+    p:SetMovable(true); p:EnableMouse(true); p:RegisterForDrag("LeftButton")
+    p:SetScript("OnDragStart", p.StartMoving)
+    p:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local pt, _, _, x, y = self:GetPoint()
+        DB().pop = DB().pop or {}
+        DB().pop[key] = { pt, x, y }
+    end)
+    local saved = DB().pop and DB().pop[key]
+    local n = #popOrder
+    if saved then p:SetPoint(saved[1], UIParent, saved[1], saved[2], saved[3]) else p:SetPoint("CENTER", UIParent, "CENTER", 60 + n * 34, -30 - n * 34) end
+    local bg = p:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); Tint(bg, C.panel, 0.97)
+    Edges(p, C.edge)
+    local bar = p:CreateTexture(nil, "ARTWORK")
+    bar:SetPoint("TOPLEFT", 1, -1); bar:SetPoint("TOPRIGHT", -1, -1); bar:SetHeight(36); Tint(bar, { 0.08, 0.10, 0.17 }, 1)
+    p.name = Fnt(p:CreateFontString(nil, "OVERLAY"), 14, C.text, "OUTLINE")
+    p.name:SetPoint("TOPLEFT", 10, -7)
+    p.sub = Fnt(p:CreateFontString(nil, "OVERLAY"), 10, C.muted)
+    p.sub:SetPoint("TOPLEFT", 10, -23)
+    local close = Chip(p, "x", 24, false, function() ClosePop(p) end)
+    close:SetPoint("TOPRIGHT", -6, -6)
+    local dock = Chip(p, "Dock", 44, false, function()
+        local k = p.key
+        ClosePop(p)
+        local c = Chat(k)
+        if c then UI.Open(c.name) end
+    end)
+    dock:SetPoint("RIGHT", close, "LEFT", -4, 0)
+    p.log = CreateFrame("ScrollingMessageFrame", nil, p)
+    p.log:SetPoint("TOPLEFT", 8, -42); p.log:SetPoint("BOTTOMRIGHT", -8, 44)
+    p.log:SetFont(fontPath or "Fonts\\FRIZQT__.TTF", 12, "")
+    p.log:SetJustifyH("LEFT"); p.log:SetFading(false); p.log:SetMaxLines(200)
+    p.log:EnableMouseWheel(true)
+    p.log:SetScript("OnMouseWheel", function(self, delta) if delta > 0 then self:ScrollUp() else self:ScrollDown() end end)
+    local box, edit = Field(p, 294, "Write a message")
+    box:SetPoint("BOTTOMLEFT", 8, 10)
+    p.edit = edit
+    edit:SetScript("OnTextChanged", function(self, user)
+        local text = self:GetText() or ""
+        self.hint:SetShown(text == "")
+        if not user then return end
+        local c = Chat(p.key)
+        if c then Store.SetDraft(DB(), c.name, text); addon.TypingOut(c.name, text ~= "") end
+    end)
+    edit:SetScript("OnEnterPressed", function() PopSend(p) end)
+    p:SetScript("OnHide", function()
+        local c = Chat(p.key)
+        if c then addon.TypingOut(c.name, false) end
+    end)
+    return p
+end
+
+function UI.Popout(name)
+    local key = Store.Key(name)
+    local c = Chat(key)
+    if not c then addon.Print("No chat with " .. tostring(name) .. " yet. /heyo " .. tostring(name) .. " starts one."); return end
+    local p = pops[key]
+    if not p then p = BuildPop(key); pops[key] = p end
+    local listed = false
+    for _, k in ipairs(popOrder) do if k == key then listed = true end end
+    if not listed then
+        popOrder[#popOrder + 1] = key
+        if #popOrder > MAX_POPS then local old = pops[popOrder[1]]; if old then ClosePop(old) end end
+    end
+    p:Show()
+    Store.Read(DB(), c.name)
+    addon.Receipt(c)
+    p.edit:SetText(c.draft or ""); p.edit.hint:SetShown((c.draft or "") == "")
+    PopRender(p)
+    UpdateButton()
+    if win and win:IsShown() then RefreshList() end
+end
+
+function PopsChanged(key)
+    for k, p in pairs(pops) do
+        if p:IsShown() and (key == nil or key == k) then PopRender(p) end
+    end
+end
+function UI.Start()
+    if not button then button = BuildButton() end
+    UpdateButton()
+end

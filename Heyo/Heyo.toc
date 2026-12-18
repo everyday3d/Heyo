@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Heyo
+## Notes: A messenger for your whispers: a chat for each person, bubbles, drafts, group chats, quick replies, stickers and a "typing..." sign.
+## Version: 0.1.0
+## X-Whats-New: 0.1.0 | First release: a whisper messenger with a chat for each person, group chats, pop-out windows, typing sign, read receipts, reactions, shared locations, focus modes and quick switch.
+## Author: everyday3d
+## License: GPL-3.0-or-later
+## IconTexture: Interface\AddOns\Heyo\media\icon
+## SavedVariables: HeyoDB
+
+Debug.lua
+Store.lua
+Typing.lua
+Core.lua
+UI.lua

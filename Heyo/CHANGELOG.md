@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.0
+
+First version.
+
+- A chat for each person: bubbles, grouped messages, day labels, a "New" divider and unread counts.
+- Under your last message: sending, delivered, read, or not delivered. Away and busy notes show in the chat.
+- Drafts are kept for each chat. Filters for All, Unread and Drafts, folders, pin and mute, and search inside a chat.
+- Right-click a chat for pin, mute, mark unread, folder and forget.
+- A pop-up for new whispers, a floating button with an unread count, and a Quiet (do not disturb) switch that also turns on in combat.
+- Auto-reply while you're in a quiet time (off by default).
+- Quick replies (`/omw`, `/sec`, `/busy`, `/invite`, `/price`, `/thanks`, `/loc`) with the blanks filled in.
+- Stickers, faces and the game's raid icons from a picker next to Send.
+- Item links show a card with the item's picture and tooltip.
+- Between players who both have Heyo: a "typing..." sign, read receipts, reactions and quoted replies.
+- A green dot for friends who are online.
+- A chat can open in its own small window (right-click it, or `/heyo pop <name>`). Up to three at once.
+- Group chats, for people who all have Heyo. Invites wait for a yes from strangers.
+- Share my location, with a waypoint for the other player.
+- Focus modes (Raiding, Away, Sleeping, Trading, Do not disturb) that decide who gets through and answer for you.
+- Send later (10 minutes, 1 hour, 8 hours), and unsend your own message within two minutes.
+- Suggested replies, pinned messages, a shared items page and a contact card with nicknames.
+- Stickers float up the window for gg, grats, lol and <3.
+- Quick switch (`/heyo go`) and key bindings.
