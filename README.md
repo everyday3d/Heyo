@@ -6,6 +6,10 @@ A messenger for your whispers in WoW Forever. Each person gets their own chat, w
 
 Heyo is its own addon. It doesn't need Forever Lazy or anything else.
 
+## Screenshot
+
+![Heyo](docs/heyo-shot-1.png)
+
 ## Using it
 
 - Click the two-bubble button, or type `/heyo` or `/hey`. Drag the button to move it.
