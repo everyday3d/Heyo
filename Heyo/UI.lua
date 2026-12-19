@@ -125,6 +125,16 @@ local function UpdateButton()
     local n = Store.Unread(DB())
     button.badge:SetShown(n > 0)
     button.count:SetText(n > 99 and "99+" or tostring(n))
+    button.badge:SetWidth(math.max(20, (button.count:GetStringWidth() or 8) + 12))
+    -- on the right or top edge of the screen the badge would hang off it: put it on the inside corner instead
+    local cx, cy = button:GetCenter()
+    local pw, ph = UIParent and UIParent:GetWidth(), UIParent and UIParent:GetHeight()
+    if type(cx) == "number" and type(cy) == "number" and type(pw) == "number" and type(ph) == "number" then
+        local right = cx > pw / 2
+        local top = cy > ph - 60
+        button.badge:ClearAllPoints()
+        button.badge:SetPoint(right and "TOPLEFT" or "TOPRIGHT", right and -10 or 10, top and -2 or 9)
+    end
     button.art:SetAlpha((addon.Opt("dnd") or addon.Opt("focus")) and 0.45 or 1)
 end
 
@@ -143,10 +153,10 @@ local function BuildButton()
     local glow = b:CreateTexture(nil, "HIGHLIGHT")
     glow:SetAllPoints(); glow:SetColorTexture(1, 1, 1, 0.12)
     b.badge = CreateFrame("Frame", nil, b)
-    b.badge:SetSize(22, 16); b.badge:SetPoint("TOPRIGHT", 8, 6)
+    b.badge:SetSize(22, 20); b.badge:SetPoint("TOPRIGHT", 10, 9)
     b.badge:SetFrameLevel(b:GetFrameLevel() + 4)
-    local bb = b.badge:CreateTexture(nil, "BACKGROUND"); bb:SetAllPoints(); Tint(bb, C.teal, 1)
-    b.count = Fnt(b.badge:CreateFontString(nil, "OVERLAY"), 11, { 0.02, 0.2, 0.17 }, "OUTLINE")
+    local bb = b.badge:CreateTexture(nil, "BACKGROUND"); bb:SetAllPoints(); Tint(bb, { 1, 0.23, 0.19 }, 1)
+    b.count = Fnt(b.badge:CreateFontString(nil, "OVERLAY"), 12, { 1, 1, 1 }, "OUTLINE")
     b.count:SetPoint("CENTER")
     b.badge:Hide()
     b:SetScript("OnDragStart", b.StartMoving)
@@ -154,6 +164,7 @@ local function BuildButton()
         self:StopMovingOrSizing()
         local p, _, _, x, y = self:GetPoint()
         DB().pos = { p, x, y }
+        UpdateButton()
     end)
     b:SetScript("OnClick", function() UI.Toggle() end)
     b:SetScript("OnEnter", function(self)
@@ -339,6 +350,7 @@ function RefreshList()
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", win.listHolder, "TOPLEFT", 0, -(i - 1) * ROW_H)
         local nc = NameColour(c)
+        r.name:SetWidth(c.pseudo and 136 or 80)
         r.name:SetText((c.pinned and "* " or "") .. Store.Display(c))
         r.name:SetTextColor(nc[1], nc[2], nc[3])
         r.ago:SetText(Store.Ago(now, c.last))
@@ -359,7 +371,7 @@ function RefreshList()
         if c.key == selected then Tint(r.bg, C.select, 1); Tint(r.stripe, C.gold, 1)
         else Tint(r.bg, { 1, 1, 1 }, 0); Tint(r.stripe, C.gold, 0) end
         if c.pseudo then
-            r.ago:SetText(""); r.sub:SetText("Battle.net friend, online"); r.sub:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+            r.ago:SetText(""); r.sub:SetText("Battle.net friend"); r.sub:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
             r.badge:Hide(); r.count:SetText(""); r.dot:Show(); Tint(r.dot, C.green, 1)
         end
         r:Show()
@@ -432,18 +444,43 @@ local function HoverLink(b)
     end
     if hit == b.hover then return end
     b.hover = hit
-    if hit and GameTooltip then
-        GameTooltip:SetOwner(b, "ANCHOR_CURSOR"); pcall(GameTooltip.SetHyperlink, GameTooltip, hit.link); GameTooltip:Show(); b.tipOn = true
-    elseif b.tipOn then
-        if GameTooltip then GameTooltip:Hide() end; b.tipOn = nil
-    end
 end
+
+-- a rounded background: a 9-slice of media\bubble.tga that takes Tint() like a plain texture does
+local function RoundBg(parent, cs)
+    local f, corner = {}, 0.25
+    local parts = {}
+    local function Part(l, r, t, b, setup)
+        local x = parent:CreateTexture(nil, "BACKGROUND")
+        x:SetTexture(ART .. "bubble"); x:SetTexCoord(l, r, t, b); setup(x); parts[#parts + 1] = x
+    end
+    Part(0, corner, 0, corner, function(x) x:SetSize(cs, cs); x:SetPoint("TOPLEFT") end)
+    Part(1 - corner, 1, 0, corner, function(x) x:SetSize(cs, cs); x:SetPoint("TOPRIGHT") end)
+    Part(0, corner, 1 - corner, 1, function(x) x:SetSize(cs, cs); x:SetPoint("BOTTOMLEFT") end)
+    Part(1 - corner, 1, 1 - corner, 1, function(x) x:SetSize(cs, cs); x:SetPoint("BOTTOMRIGHT") end)
+    Part(corner, 1 - corner, 0, corner, function(x) x:SetHeight(cs); x:SetPoint("TOPLEFT", cs, 0); x:SetPoint("TOPRIGHT", -cs, 0) end)
+    Part(corner, 1 - corner, 1 - corner, 1, function(x) x:SetHeight(cs); x:SetPoint("BOTTOMLEFT", cs, 0); x:SetPoint("BOTTOMRIGHT", -cs, 0) end)
+    Part(0, corner, corner, 1 - corner, function(x) x:SetWidth(cs); x:SetPoint("TOPLEFT", 0, -cs); x:SetPoint("BOTTOMLEFT", 0, cs) end)
+    Part(1 - corner, 1, corner, 1 - corner, function(x) x:SetWidth(cs); x:SetPoint("TOPRIGHT", 0, -cs); x:SetPoint("BOTTOMRIGHT", 0, cs) end)
+    Part(corner, 1 - corner, corner, 1 - corner, function(x) x:SetPoint("TOPLEFT", cs, -cs); x:SetPoint("BOTTOMRIGHT", -cs, cs) end)
+    function f:SetColorTexture(r, g, b, a) for _, x in ipairs(parts) do x:SetVertexColor(r, g, b, a or 1) end end
+    return f
+end
+
+-- put a shift-clicked link into the Heyo reply box (from bags, the bubble links, anywhere that links to chat)
+local function InsertIntoHeyo(link)
+    if not (link and win and win:IsShown() and win.edit and selected) then return false end
+    if ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow() then return false end
+    win.edit:SetFocus(); win.edit:Insert(link)
+    return true
+end
+function UI.InsertLink(link) return InsertIntoHeyo(link) end
 
 local function Bubble(i)
     local b = win.bubbles[i]
     if b then return b end
     b = CreateFrame("Button", nil, win.msgHolder)
-    b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints()
+    b.bg = RoundBg(b, 13)
     b.quote = Fnt(b:CreateFontString(nil, "OVERLAY"), 10, C.muted)
     b.quote:SetPoint("TOPLEFT", 8, -5); b.quote:SetJustifyH("LEFT"); b.quote:SetWordWrap(false)
     b.text = Fnt(b:CreateFontString(nil, "OVERLAY"), 13, C.text)
@@ -463,14 +500,20 @@ local function Bubble(i)
         if self.link and GameTooltip then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); pcall(GameTooltip.SetHyperlink, GameTooltip, self.link); GameTooltip:Show() end
     end)
     b.card:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    b.card:SetScript("OnClick", function(self) if self.loc then addon.GoTo(self.loc) end end)
+    b.card:SetScript("OnClick", function(self)
+        if self.link and IsShiftKeyDown and IsShiftKeyDown() then
+            local full = "|H" .. self.link .. "|h[" .. (self.name:GetText() or "") .. "]|h"
+            if InsertIntoHeyo(full) or (ChatEdit_InsertLink and ChatEdit_InsertLink(full)) then return end
+        end
+        if self.loc then addon.GoTo(self.loc) end
+    end)
     b:SetScript("OnEnter", function(self) self:SetScript("OnUpdate", HoverLink) end)
     b:SetScript("OnLeave", function(self)
         self:SetScript("OnUpdate", nil); self.hover = nil
         if self.tipOn then if GameTooltip then GameTooltip:Hide() end; self.tipOn = nil end
     end)
     b:SetScript("OnClick", function(self)
-        if self.hover and IsShiftKeyDown and IsShiftKeyDown() and ChatEdit_InsertLink and ChatEdit_InsertLink(self.hover.full) then return end
+        if self.hover and IsShiftKeyDown and IsShiftKeyDown() and (InsertIntoHeyo(self.hover.full) or (ChatEdit_InsertLink and ChatEdit_InsertLink(self.hover.full))) then return end
         UI.BubbleMenu(self)
     end)
     win.bubbles[i] = b
@@ -483,7 +526,7 @@ local function ItemIcon(id)
 end
 
 -- blue for a Windows player, green for Mac and Linux (when we know); nil keeps the plain look
-local PLAT = { W = { 0.04, 0.52, 1.0 }, M = { 0.16, 0.66, 0.31 }, L = { 0.16, 0.66, 0.31 } }
+local PLAT = { W = { 0.0, 0.38, 0.82 }, M = { 0.08, 0.46, 0.20 }, L = { 0.08, 0.46, 0.20 } }
 local function PlatColour(m)
     if not addon.Opt("colours") then return nil end
     local p
@@ -497,6 +540,8 @@ local function Fill(b, m, showTime)
     local text = Store.QuestIcon(Store.Stickerize(m.text, 28))
     if m.pinned then text = "|cfff5c761*|r " .. text end
     if m.from and not m.out then text = "|cff67d8c8" .. m.from .. "|r\n" .. text end
+    -- links keep their quality colour in plain bubbles; on blue or green they go white so they can be read
+    if not m.unsent and PlatColour(m) then text = text:gsub("|c[%w_:]+(|H.-|h.-|h)|r", "|cffffffff%1|r") end
     local qh = m.quote and 14 or 0
     b.quote:SetShown(m.quote ~= nil)
     if m.quote then b.quote:SetText("> " .. m.quote) end
@@ -534,6 +579,7 @@ local function Fill(b, m, showTime)
     elseif PlatColour(m) then
         Tint(b.bg, PlatColour(m), 1)
         b.text:SetTextColor(1, 1, 1); b.time:SetTextColor(0.88, 0.94, 1)
+        b.text:SetShadowColor(0, 0, 0, 0.7); b.text:SetShadowOffset(1, -1)
     elseif m.out then
         Tint(b.bg, C.gold, 1)
         b.text:SetTextColor(C.goldDark[1], C.goldDark[2], C.goldDark[3]); b.time:SetTextColor(0.42, 0.33, 0.12)
@@ -542,6 +588,7 @@ local function Fill(b, m, showTime)
         b.text:SetTextColor(C.text[1], C.text[2], C.text[3]); b.time:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
     end
     if m.unsent then b.text:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
+    if not (not m.unsent and PlatColour(m)) then b.text:SetShadowOffset(0, 0) end
     b.time:SetText(showTime and Store.Clock(m.t) or "")
     b.m = m
     return h
@@ -759,6 +806,14 @@ function UI.Open(name)
     win:Show()
     UI.Select(c.key)
     win.edit:SetFocus()
+end
+
+-- a bare /w: open the window with the cursor in the search box, ready for a name
+function UI.OpenSearch()
+    win = win or UI.Build()
+    if not win:IsShown() then UI.Toggle() end
+    win:Show()
+    win.search:SetFocus()
 end
 
 function UI.OpenKey(key)
@@ -1634,6 +1689,21 @@ function PopsChanged(key)
     end
 end
 function UI.Start()
+    -- shift-clicking an item in the game's own bags goes through ChatFrameUtil.InsertLink, other addons through
+    -- ChatEdit_InsertLink: ask Heyo first, and let the game have the link if Heyo's box is not the one in use
+    if not UI.hookedInsert then
+        UI.hookedInsert = true
+        local function Wrap(owner, name)
+            local orig = owner and owner[name]
+            if type(orig) ~= "function" then return end
+            owner[name] = function(link, ...)
+                if InsertIntoHeyo(link) then return true end
+                return orig(link, ...)
+            end
+        end
+        Wrap(_G, "ChatEdit_InsertLink")
+        Wrap(ChatFrameUtil, "InsertLink")
+    end
     if not button then button = BuildButton() end
     UpdateButton()
 end

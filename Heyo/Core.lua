@@ -5,6 +5,15 @@ local addon = {}
 ns.addon = addon
 local Store, Typing = ns.Store, ns.Typing
 
+-- Inside Forever Lazy (ns.embedded) Heyo steps aside when it is switched off in the options, or when the separate Heyo addon is installed.
+-- HeyoOff() is Forever Lazy's answer: nil, "option" or "standalone".
+local function Off()
+    if not ns.embedded then return nil end
+    local h = ns.host and ns.host.addon
+    return h and h.HeyoOff and h.HeyoOff() or nil
+end
+addon.Off = Off
+
 BINDING_HEADER_HEYO = "Heyo"
 BINDING_NAME_HEYO_TOGGLE = "Open Heyo"
 BINDING_NAME_HEYO_PALETTE = "Quick switch to a chat"
@@ -462,7 +471,7 @@ function addon.PlayMessageSound()
     if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081) end
 end
 -- Forever Lazy has an extra whisper ping of its own; with Heyo's sound on it leaves whispers to Heyo, so you never hear two
-function _G.HeyoSoundIsOn() local ok, d = pcall(addon.GetDB); return ok and d and d.opts and d.opts.sound == true or false end
+function _G.HeyoSoundIsOn() if Off() then return false end local ok, d = pcall(addon.GetDB); return ok and d and d.opts and d.opts.sound == true or false end
 local HELP = "/heyo (or /hey) opens your whispers. Also: <name> to start a chat, new (what's new), go (quick switch), focus <raiding|away|sleeping|trading|dnd|off>, group <name> <member>..., join <name>, pop <name> (a chat in its own small window), dnd, typing, receipts, colours, sound, banner, effects, hide (each on|off), autoreply on|off|<text>, forget <name>, debug"
 
 local function Flag(word, name, onText, offText)
@@ -493,6 +502,14 @@ local function Command(msg)
     msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local word, rest = msg:match("^(%S+)%s*(.-)$")
     word = (word or ""):lower()
+    if ns.embedded then
+        if word == "debug" then local f = SlashCmdList and SlashCmdList["FOREVERLAZY"]; if f then f("debug") end return end
+        local why = Off()
+        if why then
+            addon.Print(why == "standalone" and "The separate Heyo addon is installed, so it runs instead of this one." or "Heyo is switched off. Turn it on in the Forever Lazy options (Chat), then /reload.")
+            return
+        end
+    end
     if msg == "" then if addon.UI then addon.UI.Toggle() end return end
     if word == "help" or msg == "?" then addon.Print(HELP); return end
     if word == "new" or word == "whatsnew" then if addon.UI then addon.UI.WhatsNew(1) end return end
@@ -571,6 +588,7 @@ for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_WHISPER", "CHAT_M
     pcall(events.RegisterEvent, events, e)
 end
 events:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12)
+    if Off() then return end
     if event == "ADDON_LOADED" then
         if a1 == ADDON then addon.InitDB() end
     elseif event == "PLAYER_LOGIN" then
@@ -592,11 +610,33 @@ events:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5, a6, a7, a8, a
                 end
             end)
         end
-        if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
+        -- typing /w (or /whisper, /tell) opens Heyo too: "/w " opens it ready for a name, "/w Name " opens that chat
+        do
+            local WHISPER = { w = true, whisper = true, tell = true, t = true, send = true }
+            local function Check(eb)
+                if not (addon.Opt("hide") and addon.UI and eb and eb.GetText) or eb.heyoBusy then return end
+                local cmd, rest = (eb:GetText() or ""):match("^/(%a+)%s(.*)$")
+                if not (cmd and WHISPER[cmd:lower()]) then return end
+                local name = rest:match("^(%S+)%s$")
+                if rest ~= "" and not name then return end
+                eb.heyoBusy = true
+                local function Go()
+                    eb.heyoBusy = nil
+                    eb:SetText(""); if ChatEdit_DeactivateChat then ChatEdit_DeactivateChat(eb) end
+                    if name then addon.UI.Open(name) else addon.UI.OpenSearch() end
+                end
+                if C_Timer and C_Timer.After then C_Timer.After(0, Go) else Go() end
+            end
+            if hooksecurefunc and ChatEdit_OnTextChanged then hooksecurefunc("ChatEdit_OnTextChanged", Check) end
+            for i = 1, 20 do
+                local eb = _G["ChatFrame" .. i .. "EditBox"]
+                if eb and eb.HookScript then eb:HookScript("OnTextChanged", Check) end
+            end
+        end        if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
         if addon.UI then addon.UI.Start() end
         StartLater()
         local latest = ns.WhatsNew and ns.WhatsNew[1] and ns.WhatsNew[1].version
-        if latest and addon.GetDB().seen ~= latest then
+        if latest and not ns.embedded and addon.GetDB().seen ~= latest then
             addon.GetDB().seen = latest
             if C_Timer and C_Timer.After and addon.UI then C_Timer.After(4, function() addon.UI.WhatsNew(1) end) end
         end

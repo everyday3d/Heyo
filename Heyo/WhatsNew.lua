@@ -3,6 +3,17 @@ local ADDON, ns = ...
 
 ns.WhatsNew = {
     {
+        version = "0.1.4", date = "2026-12-19",
+        changes = {
+            "Typing /w (or /whisper, /tell) opens Heyo: \"/w \" opens it ready for a name, and \"/w Name \" opens that chat.",
+            "Rounded bubbles, like iMessage. This version adds a new picture, so fully restart the game after updating.",
+            "A red unread count on the Heyo button. It stays on screen when the button sits at the edge.",
+            "Item links: hover the card under a message to see the item. Shift-click the card, the link in the message, or an item in your bags to put it in your reply box. Item names show in white inside blue and green bubbles.",
+            "Friend names in the list are no longer cut off.",
+            "Forever Lazy 0.60.0 has Heyo built in now. If you have both, this separate Heyo runs.",
+        },
+    },
+    {
         version = "0.1.3", date = "2026-12-19",
         changes = {
             "Whispers now stay out of the game's chat, and starting one (/w, clicking a name, R to reply) opens Heyo. /heyo hide off brings the old way back.",

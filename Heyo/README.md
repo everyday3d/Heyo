@@ -4,7 +4,7 @@
 
 A messenger for your whispers in WoW Forever. Each person gets their own chat, with bubbles, drafts, unread counts, stickers and quick replies. If the other player has Heyo too, you can see when they're typing, when they've read your message, and react to each other's messages.
 
-Heyo is its own addon. It doesn't need Forever Lazy or anything else.
+Heyo is its own addon and needs nothing else. It is also built into [Forever Lazy](https://github.com/everyday3d/ForeverLazy) (on to start with, with an option to turn it off). If you have both, this separate Heyo runs.
 
 ## Using it
 

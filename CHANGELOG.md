@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.4
+
+- Typing /w (or /whisper, /tell) opens Heyo: "/w " opens it ready for a name, and "/w Name " opens that chat.
+- Rounded bubbles, like iMessage. This version adds a new picture, so fully restart the game after updating.
+- A red unread count on the Heyo button. It stays on screen when the button sits at the edge.
+- Item links: hover the card under a message to see the item. Shift-click the card, the link in the message, or an item in your bags to put it in your reply box. Item names show in white inside blue and green bubbles.
+- Friend names in the list are no longer cut off.
+- Forever Lazy 0.60.0 has Heyo built in now. If you have both, this separate Heyo runs.
+
+## 0.1.3
+
+- Whispers now stay out of the game's chat, and starting one opens Heyo. /heyo hide off brings the old way back.
+- Battle.net friends who are online in this game show in your list. Click one to start a chat.
+- An Options button in the window for the usual switches.
+
+## 0.1.2
+
+- Blue and green bubbles, like iMessage: blue for a Windows player, green for Mac and Linux. Both of you need Heyo to see it, and `/heyo colours off` turns it off.
+
 ## 0.1.1
 
 - A What's new window, like this one. It opens once after an update, and `/heyo new` opens it any time.
