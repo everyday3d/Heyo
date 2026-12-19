@@ -16,7 +16,7 @@ function addon.Print(msg) Say("|cfff5c761Heyo:|r " .. tostring(msg)) end
 
 local db
 local DEFAULTS = {
-    typing = true, receipts = true, colours = true, hide = false, sound = true, banner = true, effects = true,
+    typing = true, receipts = true, colours = true, hide = true, sound = true, banner = true, effects = true,
     dnd = false, dndCombat = true, dndInstance = false,
     autoreply = false, autoreplyText = "I'm busy right now. I'll answer you in a bit.",
 }
@@ -27,6 +27,8 @@ function addon.InitDB()
     db.opts = db.opts or {}
     db.invites = db.invites or {}
     for k, v in pairs(DEFAULTS) do if db.opts[k] == nil then db.opts[k] = v end end
+    -- from 0.1.3 whispers stay out of the game's chat (Heyo shows them); once, switch it on for people who had the old default
+    if not db.hideDone then db.hideDone = true; db.opts.hide = true end
     return db
 end
 function addon.GetDB() return db or addon.InitDB() end
@@ -79,6 +81,33 @@ function addon.SendMsg(name, payload)
         pcall(C_ChatInfo.SendAddonMessage, Typing.PREFIX, payload, "WHISPER", name)
     end
 end
+
+-- Battle.net friends who are online in this game: a plain whisper to their character reaches them
+local bnet
+function addon.BNetFriends()
+    if bnet then return bnet end
+    local out = {}
+    pcall(function()
+        if not (C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return end
+        local me, myRealm = Me(), GetRealmName and GetRealmName() or ""
+        local n = BNGetNumFriends()
+        for i = 1, n do
+            local info = C_BattleNet.GetFriendAccountInfo(i)
+            local g = info and info.gameAccountInfo
+            if g and g.isOnline and g.clientProgram == "WoW" and g.characterName and g.characterName ~= "" and g.characterName ~= me then
+                local realm = g.realmName or ""
+                local name = g.characterName
+                if realm ~= "" and realm ~= myRealm then name = name .. "-" .. realm:gsub("%s", "") end
+                out[#out + 1] = { name = name, class = g.classFile, who = info.accountName, tag = info.battleTag, level = g.characterLevel,
+                    className = g.className, realm = realm, zone = g.areaName, faction = g.factionName, note = info.note, text = g.richPresence }
+            end
+        end
+    end)
+    table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
+    bnet = out
+    return out
+end
+function addon.BNetChanged() bnet = nil; if addon.UI then addon.UI.Changed(nil, false) end end
 
 -- which computer each of us plays on: Windows shows blue, Mac and Linux green (told to each other once per session)
 function addon.MyPlatform()
@@ -490,7 +519,7 @@ local function Command(msg)
         end
         return
     end
-    if word == "hide" then Flag(rest:lower(), "hide", "Whispers are kept out of the game's chat. /heyo hide off brings them back.", "Whispers show in the game's chat again."); return end
+    if word == "hide" then Flag(rest:lower(), "hide", "Whispers stay out of the game's chat, and starting one opens Heyo. /heyo hide off brings the old way back.", "Whispers show in the game's chat again."); return end
     if word == "autoreply" then
         local r = rest:lower()
         if r == "on" or r == "off" or r == "" then
@@ -537,7 +566,8 @@ if SlashCmdList then SlashCmdList["HEYO"] = Command end
 
 local events = CreateFrame("Frame")
 for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_ADDON",
-    "CHAT_MSG_SYSTEM", "CHAT_MSG_AFK", "CHAT_MSG_DND", "GUILD_ROSTER_UPDATE" }) do
+    "CHAT_MSG_SYSTEM", "CHAT_MSG_AFK", "CHAT_MSG_DND", "GUILD_ROSTER_UPDATE", "BN_FRIEND_ACCOUNT_ONLINE",
+    "BN_FRIEND_ACCOUNT_OFFLINE", "BN_FRIEND_INFO_CHANGED" }) do
     pcall(events.RegisterEvent, events, e)
 end
 events:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12)
@@ -550,6 +580,18 @@ events:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5, a6, a7, a8, a
             ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER", Filter)
             ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER_INFORM", Filter)
         end
+        -- starting a whisper (/w, clicking a name, R to reply) opens the Heyo chat instead of the game's chat box
+        if hooksecurefunc and ChatEdit_UpdateHeader and ChatEdit_DeactivateChat then
+            hooksecurefunc("ChatEdit_UpdateHeader", function(eb)
+                if not (addon.Opt("hide") and addon.UI and eb and eb.GetAttribute) then return end
+                if eb:GetAttribute("chatType") ~= "WHISPER" then return end
+                local t = eb:GetAttribute("tellTarget")
+                if not t or t == "" then return end
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(0, function() ChatEdit_DeactivateChat(eb); addon.UI.Open(t) end)
+                end
+            end)
+        end
         if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
         if addon.UI then addon.UI.Start() end
         StartLater()
@@ -560,6 +602,8 @@ events:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5, a6, a7, a8, a
         end
     elseif event == "GUILD_ROSTER_UPDATE" then
         ReadGuild()
+    elseif event == "BN_FRIEND_ACCOUNT_ONLINE" or event == "BN_FRIEND_ACCOUNT_OFFLINE" or event == "BN_FRIEND_INFO_CHANGED" then
+        addon.BNetChanged()
     elseif event == "CHAT_MSG_WHISPER" then
         OnWhisper(a1, a2, a12)
     elseif event == "CHAT_MSG_WHISPER_INFORM" then

@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Heyo
 ## Notes: A messenger for your whispers: a chat for each person, bubbles, drafts, group chats, quick replies, stickers and a "typing..." sign.
-## Version: 0.1.2
-## X-Whats-New: 0.1.2 | Item link hovers, and blue/green bubbles for Windows/Mac.
+## Version: 0.1.3
+## X-Whats-New: 0.1.3 | Whispers live in Heyo, Battle.net friends in the list, and an Options button.
 ## Author: everyday3d
 ## License: GPL-3.0-or-later
 ## IconTexture: Interface\AddOns\Heyo\media\icon

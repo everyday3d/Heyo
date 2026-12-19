@@ -3,6 +3,14 @@ local ADDON, ns = ...
 
 ns.WhatsNew = {
     {
+        version = "0.1.3", date = "2026-12-19",
+        changes = {
+            "Whispers now stay out of the game's chat, and starting one (/w, clicking a name, R to reply) opens Heyo. /heyo hide off brings the old way back.",
+            "Battle.net friends who are online in this game show in your list, with their level, class and zone when you hover them. Click one to start a chat.",
+            "An Options button in the window for the usual switches.",
+        },
+    },
+    {
         version = "0.1.2", date = "2026-12-19",
         changes = {
             "Hover an item link in a message to see its tooltip, and Shift-click it to put it in your chat box.",

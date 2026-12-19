@@ -272,6 +272,18 @@ function RefreshList()
     if not (win and win:IsShown()) then return end
     local list = Store.List(DB(), filter, search, folder)
     local now = addon.Now()
+    -- Battle.net friends who are online in this game, even before you have talked
+    if filter == "all" and folder == "all" and addon.BNetFriends then
+        local have, q = {}, (search or ""):lower()
+        for _, c in ipairs(list) do have[c.key] = true end
+        for _, f in ipairs(addon.BNetFriends()) do
+            local k = Store.Key(f.name)
+            if not have[k] and (q == "" or k:find(q, 1, true)) then
+                have[k] = true
+                list[#list + 1] = { key = k, name = f.name, class = f.class, pseudo = true, msgs = {}, info = f }
+            end
+        end
+    end
     for i, c in ipairs(list) do
         local r = win.rows[i]
         if not r then
@@ -292,14 +304,38 @@ function RefreshList()
             r.badge = r:CreateTexture(nil, "ARTWORK"); r.badge:SetSize(18, 14); r.badge:SetPoint("BOTTOMRIGHT", -8, 7); Tint(r.badge, C.teal, 1)
             r.count = Fnt(r:CreateFontString(nil, "OVERLAY"), 10, { 0.02, 0.2, 0.17 }, "OUTLINE")
             r.count:SetPoint("CENTER", r.badge, "CENTER")
-            r:SetScript("OnEnter", function(self) if self.key ~= selected then Tint(self.bg, { 1, 1, 1 }, 0.06) end end)
-            r:SetScript("OnLeave", function(self) if self.key ~= selected then Tint(self.bg, { 1, 1, 1 }, 0) end end)
+            r:SetScript("OnEnter", function(self)
+                if self.key ~= selected then Tint(self.bg, { 1, 1, 1 }, 0.06) end
+                local i = self.pseudo and self.info
+                if i and GameTooltip then
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:AddLine(Store.Short(self.pname), 0.96, 0.78, 0.38)
+                    if i.who and i.who ~= "" then GameTooltip:AddLine("Battle.net: " .. i.who .. ((i.tag and i.tag ~= "") and (" (" .. i.tag .. ")") or ""), 0.9, 0.9, 0.9) end
+                    local line = {}
+                    if i.level then line[#line + 1] = "Level " .. i.level end
+                    if i.className and i.className ~= "" then line[#line + 1] = i.className end
+                    if #line > 0 then GameTooltip:AddLine(table.concat(line, " "), 0.9, 0.9, 0.9) end
+                    if i.zone and i.zone ~= "" then GameTooltip:AddLine(i.zone, 0.6, 0.6, 0.7) end
+                    local rf = {}
+                    if i.realm and i.realm ~= "" then rf[#rf + 1] = i.realm end
+                    if i.faction and i.faction ~= "" then rf[#rf + 1] = i.faction end
+                    if #rf > 0 then GameTooltip:AddLine(table.concat(rf, ", "), 0.6, 0.6, 0.7) end
+                    if i.note and i.note ~= "" then GameTooltip:AddLine("Note: " .. i.note, 0.6, 0.6, 0.7) end
+                    GameTooltip:AddLine("Click to start a chat", 0.4, 0.85, 0.78)
+                    GameTooltip:Show()
+                end
+            end)
+            r:SetScript("OnLeave", function(self)
+                if self.key ~= selected then Tint(self.bg, { 1, 1, 1 }, 0) end
+                if self.pseudo and GameTooltip then GameTooltip:Hide() end
+            end)
             r:SetScript("OnClick", function(self, button)
-                if button == "RightButton" then ChatMenu(self.key) else UI.Select(self.key) end
+                if self.pseudo then UI.Open(self.pname)
+                elseif button == "RightButton" then ChatMenu(self.key) else UI.Select(self.key) end
             end)
             win.rows[i] = r
         end
-        r.key = c.key
+        r.key = c.key; r.pseudo = c.pseudo; r.pname = c.name; r.info = c.info
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", win.listHolder, "TOPLEFT", 0, -(i - 1) * ROW_H)
         local nc = NameColour(c)
@@ -313,7 +349,7 @@ function RefreshList()
         elseif (c.draft or "") ~= "" and c.key ~= selected then
             r.sub:SetText("Draft: " .. c.draft); r.sub:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
         else
-            r.sub:SetText(Store.Preview(c))
+            r.sub:SetText(c.pseudo and "" or Store.Preview(c))
             local unread = (c.unread or 0) > 0
             r.sub:SetTextColor(unread and C.text[1] or C.muted[1], unread and C.text[2] or C.muted[2], unread and C.text[3] or C.muted[3])
         end
@@ -322,6 +358,10 @@ function RefreshList()
         r.count:SetText(unread > 0 and not c.muted and tostring(unread > 99 and 99 or unread) or "")
         if c.key == selected then Tint(r.bg, C.select, 1); Tint(r.stripe, C.gold, 1)
         else Tint(r.bg, { 1, 1, 1 }, 0); Tint(r.stripe, C.gold, 0) end
+        if c.pseudo then
+            r.ago:SetText(""); r.sub:SetText("Battle.net friend, online"); r.sub:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+            r.badge:Hide(); r.count:SetText(""); r.dot:Show(); Tint(r.dot, C.green, 1)
+        end
         r:Show()
     end
     for i = #list + 1, #win.rows do win.rows[i]:Hide() end
@@ -810,6 +850,22 @@ function UI.Build()
     end)
     f.quiet:SetPoint("RIGHT", close, "LEFT", -6, 0)
     f.quiet.light(addon.Opt("dnd") or addon.Opt("focus") ~= nil)
+    f.options = Chip(f, "Options", 66, false, function(self)
+        local list = {
+            { "typing", "Typing sign" }, { "receipts", "Read receipts" }, { "sound", "Sound" }, { "banner", "Pop-ups" },
+            { "effects", "Effects" }, { "colours", "Blue / green" }, { "hide", "Hide in chat" },
+        }
+        local entries = {}
+        for _, o in ipairs(list) do
+            entries[#entries + 1] = { label = (addon.Opt(o[1]) and "> " or "   ") .. o[2], fn = function()
+                local d = addon.GetDB(); d.opts[o[1]] = not d.opts[o[1]]
+                UI.OptionsChanged()
+                if selected then UI.Changed(selected, true) end
+            end }
+        end
+        ShowMenu(self, entries, true)
+    end)
+    f.options:SetPoint("RIGHT", f.quiet, "LEFT", -6, 0)
 
     -- the sidebar
     local side = CreateFrame("Frame", nil, f)
