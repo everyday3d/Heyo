@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Battle.net friends who have Heyo get your typing sign, read receipts, reactions and unsend again: the hidden Heyo messages go to the character your friend is playing. Turn it off with the Options button or /heyo bnet off.
+- Fixed: the note in 0.1.6 saying Battle.net chats have no typing sign or receipts was wrong for friends who have Heyo.
+
 ## 0.1.6
 
 - Battle.net whispers get their own chat in Heyo, and stay out of the game's chat. Your replies go out through Battle.net, so they reach your friend on whichever character he plays.
