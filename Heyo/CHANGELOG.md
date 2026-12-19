@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Text size: change it with the Options button (it steps through 11 to 18), or type /heyo size 10 to 20.
+- Typing /w opens Heyo in more cases now: the game's own whisper mode is caught too, so "/w " and "/w Name " both open it.
+
 ## 0.1.4
 
 - Typing /w (or /whisper, /tell) opens Heyo: "/w " opens it ready for a name, and "/w Name " opens that chat.
