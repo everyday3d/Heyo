@@ -16,7 +16,7 @@ function addon.Print(msg) Say("|cfff5c761Heyo:|r " .. tostring(msg)) end
 
 local db
 local DEFAULTS = {
-    typing = true, receipts = true, hide = false, sound = true, banner = true, effects = true,
+    typing = true, receipts = true, colours = true, hide = false, sound = true, banner = true, effects = true,
     dnd = false, dndCombat = true, dndInstance = false,
     autoreply = false, autoreplyText = "I'm busy right now. I'll answer you in a bit.",
 }
@@ -78,6 +78,22 @@ function addon.SendMsg(name, payload)
     if C_ChatInfo and C_ChatInfo.SendAddonMessage and name and name ~= "" then
         pcall(C_ChatInfo.SendAddonMessage, Typing.PREFIX, payload, "WHISPER", name)
     end
+end
+
+-- which computer each of us plays on: Windows shows blue, Mac and Linux green (told to each other once per session)
+function addon.MyPlatform()
+    if IsWindowsClient and IsWindowsClient() then return "W" end
+    if IsMacClient and IsMacClient() then return "M" end
+    if IsLinuxClient and IsLinuxClient() then return "L" end
+end
+local hello = {}
+function addon.Hello(name)
+    local p, key = addon.MyPlatform(), Store.Key(name)
+    if not p or hello[key] then return end
+    local c = Store.Chat(addon.GetDB(), name)
+    if c and c.group then return end
+    hello[key] = true
+    addon.SendMsg(name, "P|" .. p)
 end
 
 function addon.TypingOut(name, hasText)
@@ -180,6 +196,7 @@ local function Filter() return addon.GetDB().opts.hide end
 function addon.Send(name, text, quoted)
     if not (SendChatMessage and name and text and text ~= "") then return end
     addon.TypingOut(name, false)
+    addon.Hello(name)
     local d = addon.GetDB()
     local c, m = Store.Pending(d, name, text, Now())
     if quoted and c then
@@ -347,6 +364,16 @@ local function OnAddon(prefix, msg, _, sender)
         end
         return
     end
+    local plat = msg:match("^P|([WML])$")
+    if plat then
+        local pc = Store.Chat(d, sender)
+        if pc and not pc.group then
+            pc.platform = plat
+            addon.Hello(sender)
+            if addon.UI then addon.UI.Changed(key, addon.UI.IsViewing(key)) end
+        end
+        return
+    end
     local inv = Store.DecodeInvite(msg)
     if inv then
         local invited = false
@@ -407,7 +434,7 @@ function addon.PlayMessageSound()
 end
 -- Forever Lazy has an extra whisper ping of its own; with Heyo's sound on it leaves whispers to Heyo, so you never hear two
 function _G.HeyoSoundIsOn() local ok, d = pcall(addon.GetDB); return ok and d and d.opts and d.opts.sound == true or false end
-local HELP = "/heyo (or /hey) opens your whispers. Also: <name> to start a chat, new (what's new), go (quick switch), focus <raiding|away|sleeping|trading|dnd|off>, group <name> <member>..., join <name>, pop <name> (a chat in its own small window), dnd, typing, receipts, sound, banner, effects, hide (each on|off), autoreply on|off|<text>, forget <name>, debug"
+local HELP = "/heyo (or /hey) opens your whispers. Also: <name> to start a chat, new (what's new), go (quick switch), focus <raiding|away|sleeping|trading|dnd|off>, group <name> <member>..., join <name>, pop <name> (a chat in its own small window), dnd, typing, receipts, colours, sound, banner, effects, hide (each on|off), autoreply on|off|<text>, forget <name>, debug"
 
 local function Flag(word, name, onText, offText)
     local d = addon.GetDB()
@@ -442,6 +469,7 @@ local function Command(msg)
     if word == "new" or word == "whatsnew" then if addon.UI then addon.UI.WhatsNew(1) end return end
     if word == "go" or word == "switch" then if addon.UI then addon.UI.Palette() end return end
     if word == "typing" then Flag(rest:lower(), "typing", "Others will see when you type to them.", "Others will not see when you type."); return end
+    if word == "colours" or word == "colors" then Flag(rest:lower(), "colours", "Bubbles are blue for Windows and green for Mac and Linux.", "Bubbles keep the plain look."); return end
     if word == "receipts" then Flag(rest:lower(), "receipts", "Others will see when you have read their whispers.", "Others will not see when you read."); return end
     if word == "sound" then
         Flag(rest:lower(), "sound", "A sound plays for new whispers.", "No sound for new whispers.")

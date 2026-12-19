@@ -333,6 +333,72 @@ end
 --------------------------------------------------------------------------------
 -- Drawing the messages
 --------------------------------------------------------------------------------
+-- item links inside a bubble's words: a text line can't take hovers, so we measure where
+-- each link sits (with a hidden copy of the text) and test the mouse against those boxes
+local meas
+local function LinkRects(b)
+    local txt = b.text:GetText() or ""
+    local W = b.text:GetWidth() or 0
+    if b.rectsFor == txt and b.rectsW == W then return b.rects end
+    local rects = {}
+    b.rects, b.rectsFor, b.rectsW = rects, txt, W
+    if not txt:find("|Hitem:", 1, true) or W <= 0 then return rects end
+    pcall(function()
+        if not meas then
+            meas = UIParent:CreateFontString(nil, "OVERLAY")
+            meas:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -5000, 0); meas:SetJustifyH("LEFT")
+        end
+        local f, s, fl = b.text:GetFont()
+        meas:SetFont(f, s, fl); meas:SetWordWrap(true)
+        local function Wd(t) meas:SetWidth(0); meas:SetText(t); return meas:GetStringWidth() or 0 end
+        local function Ht(t) meas:SetWidth(W); meas:SetText(t); return meas:GetStringHeight() or 0 end
+        local pos = 1
+        while true do
+            local a, e, link = txt:find("|H(item:[^|]+)|h%[[^%]]+%]|h", pos)
+            if not a then break end
+            if a > 10 and txt:sub(a - 10, a - 1):match("^|c%x%x%x%x%x%x%x%x$") then a = a - 10 end
+            if txt:sub(e + 1, e + 2) == "|r" then e = e + 2 end
+            local P, L = txt:sub(1, a - 1), txt:sub(a, e)
+            local p2 = P:match(".*\n(.*)$") or P
+            local S = p2
+            if Wd(S) > W then
+                S = ""
+                for i = 1, #p2 do
+                    if p2:sub(i, i) == " " then
+                        local t = p2:sub(i + 1)
+                        if Wd(t) <= W then S = t; break end
+                    end
+                end
+            end
+            local x0, lw = Wd(S), Wd(L)
+            local bottom = Ht(P .. L)
+            rects[#rects + 1] = { x0 = x0, x1 = math.min(x0 + lw, W), y0 = bottom - Ht(S .. L), y1 = bottom, link = link, full = L }
+            pos = e + 1
+        end
+    end)
+    return rects
+end
+
+local function HoverLink(b)
+    local rects = LinkRects(b)
+    local hit
+    if #rects > 0 and b.text:GetLeft() then
+        local sc = b.text:GetEffectiveScale()
+        local cx, cy = GetCursorPosition()
+        local x, y = cx / sc - b.text:GetLeft(), b.text:GetTop() - cy / sc
+        for _, r in ipairs(rects) do
+            if x >= r.x0 and x <= r.x1 and y >= r.y0 and y <= r.y1 then hit = r; break end
+        end
+    end
+    if hit == b.hover then return end
+    b.hover = hit
+    if hit and GameTooltip then
+        GameTooltip:SetOwner(b, "ANCHOR_CURSOR"); pcall(GameTooltip.SetHyperlink, GameTooltip, hit.link); GameTooltip:Show(); b.tipOn = true
+    elseif b.tipOn then
+        if GameTooltip then GameTooltip:Hide() end; b.tipOn = nil
+    end
+end
+
 local function Bubble(i)
     local b = win.bubbles[i]
     if b then return b end
@@ -358,7 +424,15 @@ local function Bubble(i)
     end)
     b.card:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     b.card:SetScript("OnClick", function(self) if self.loc then addon.GoTo(self.loc) end end)
-    b:SetScript("OnClick", function(self) UI.BubbleMenu(self) end)
+    b:SetScript("OnEnter", function(self) self:SetScript("OnUpdate", HoverLink) end)
+    b:SetScript("OnLeave", function(self)
+        self:SetScript("OnUpdate", nil); self.hover = nil
+        if self.tipOn then if GameTooltip then GameTooltip:Hide() end; self.tipOn = nil end
+    end)
+    b:SetScript("OnClick", function(self)
+        if self.hover and IsShiftKeyDown and IsShiftKeyDown() and ChatEdit_InsertLink and ChatEdit_InsertLink(self.hover.full) then return end
+        UI.BubbleMenu(self)
+    end)
     win.bubbles[i] = b
     return b
 end
@@ -366,6 +440,16 @@ end
 local function ItemIcon(id)
     local icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
     return icon or 134400
+end
+
+-- blue for a Windows player, green for Mac and Linux (when we know); nil keeps the plain look
+local PLAT = { W = { 0.04, 0.52, 1.0 }, M = { 0.16, 0.66, 0.31 }, L = { 0.16, 0.66, 0.31 } }
+local function PlatColour(m)
+    if not addon.Opt("colours") then return nil end
+    local p
+    if m.out then p = addon.MyPlatform and addon.MyPlatform()
+    else local c = selected and Chat(selected); p = c and not c.group and c.platform end
+    return p and PLAT[p] or nil
 end
 
 -- sets a bubble's words, quote, item card and reactions, and returns its height
@@ -407,6 +491,9 @@ local function Fill(b, m, showTime)
     b:SetSize(w + 16, h)
     if m.unsent then
         Tint(b.bg, C.card, 0.5); b.text:SetTextColor(C.muted[1], C.muted[2], C.muted[3]); b.time:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+    elseif PlatColour(m) then
+        Tint(b.bg, PlatColour(m), 1)
+        b.text:SetTextColor(1, 1, 1); b.time:SetTextColor(0.88, 0.94, 1)
     elseif m.out then
         Tint(b.bg, C.gold, 1)
         b.text:SetTextColor(C.goldDark[1], C.goldDark[2], C.goldDark[3]); b.time:SetTextColor(0.42, 0.33, 0.12)

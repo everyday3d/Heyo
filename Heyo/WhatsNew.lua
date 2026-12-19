@@ -3,6 +3,13 @@ local ADDON, ns = ...
 
 ns.WhatsNew = {
     {
+        version = "0.1.2", date = "2026-12-19",
+        changes = {
+            "Hover an item link in a message to see its tooltip, and Shift-click it to put it in your chat box.",
+            "Blue and green bubbles, like iMessage: blue for a Windows player, green for Mac and Linux. Both of you need Heyo to see it, and /heyo colours off turns it off.",
+        },
+    },
+    {
         version = "0.1.1", date = "2026-12-19",
         changes = {
             "A What's new window, like this one. It opens once after an update, and /heyo new opens it any time.",
