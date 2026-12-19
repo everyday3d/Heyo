@@ -391,6 +391,25 @@ function Store.IsShortcut(text)
 end
 
 -- stickers: ":heart:" shows as our own drawing (people without Heyo just see the word)
+-- our own gold "!" (media\questmark, drawn by tools\build_questmark.ps1) in front of a quest link so it stands out.
+-- Display only: an icon cannot be sent in a message. Safe to run twice on the same text.
+local QICON = "|TInterface\\AddOns\\Heyo\\media\\questmark:0|t"
+function Store.QuestIcon(msg)
+    if type(msg) ~= "string" or not msg:find("|Hquest", 1, true) then return msg end
+    local out, pos = {}, 1
+    while true do
+        local s = msg:find("|Hquest", pos, true)
+        if not s then out[#out + 1] = msg:sub(pos); break end
+        local start = s
+        -- the colour code right in front belongs to the link
+        if s > 10 and msg:sub(s - 10, s - 1):find("^|c%x%x%x%x%x%x%x%x$") then start = s - 10 end
+        out[#out + 1] = msg:sub(pos, start - 1)
+        if msg:sub(math.max(1, start - #QICON - 1), start - 1) ~= QICON .. " " then out[#out + 1] = QICON .. " " end
+        out[#out + 1] = msg:sub(start, s + 5)
+        pos = s + 6
+    end
+    return table.concat(out)
+end
 function Store.Stickerize(text, size)
     return (tostring(text or ""):gsub(":(%w+):", function(code)
         if isSticker[code] then return "|TInterface\\AddOns\\Heyo\\media\\stickers\\" .. code .. ":" .. (size or 28) .. "|t" end

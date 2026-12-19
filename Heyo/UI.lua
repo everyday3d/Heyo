@@ -370,7 +370,7 @@ end
 
 -- sets a bubble's words, quote, item card and reactions, and returns its height
 local function Fill(b, m, showTime)
-    local text = Store.Stickerize(m.text, 28)
+    local text = Store.QuestIcon(Store.Stickerize(m.text, 28))
     if m.pinned then text = "|cfff5c761*|r " .. text end
     if m.from and not m.out then text = "|cff67d8c8" .. m.from .. "|r\n" .. text end
     local qh = m.quote and 14 or 0
@@ -1280,6 +1280,83 @@ function UI.Effect(text, key)
     if win and win:IsShown() and selected == key then target = win
     elseif UI.pops[key] and UI.pops[key]:IsShown() then target = UI.pops[key] end
     if target then pcall(Burst, target, kind) end
+end
+--------------------------------------------------------------------------------
+-- What's new: a card that opens once after an update (and with /heyo new)
+--------------------------------------------------------------------------------
+local wn, wnIndex = nil, 1
+local function WNRender()
+    local data = ns.WhatsNew or {}
+    local r = data[wnIndex]
+    if not (wn and r) then return end
+    wn.sub:SetText(#r.changes .. (#r.changes == 1 and " change" or " changes") .. (wnIndex == 1 and " in this release" or " in this version"))
+    wn.ver:SetText("v" .. r.version)
+    wn.latest:SetShown(wnIndex == 1)
+    wn.date:SetText(r.date or "")
+    local lines = {}
+    for _, c in ipairs(r.changes) do lines[#lines + 1] = "-  " .. c end
+    wn.body:SetText(table.concat(lines, "\n\n"))
+    wn.holder:SetHeight(math.max(10, (tonumber(wn.body:GetStringHeight()) or 100) + 8))
+    if wn.scroll.SetVerticalScroll then wn.scroll:SetVerticalScroll(0) end
+    wn.older:SetAlpha(wnIndex < #data and 1 or 0.4)
+    wn.newer:SetAlpha(wnIndex > 1 and 1 or 0.4)
+end
+
+function UI.WhatsNew(index)
+    local data = ns.WhatsNew or {}
+    if #data == 0 then return end
+    if not wn then
+        wn = CreateFrame("Frame", ADDON .. "_WhatsNew", UIParent)
+        wn:SetSize(480, 340)
+        wn:SetPoint("CENTER", 0, 40)
+        wn:SetFrameStrata("FULLSCREEN_DIALOG")
+        wn:SetClampedToScreen(true)
+        wn:SetMovable(true); wn:EnableMouse(true); wn:RegisterForDrag("LeftButton")
+        wn:SetScript("OnDragStart", wn.StartMoving); wn:SetScript("OnDragStop", wn.StopMovingOrSizing)
+        wn.bg = wn:CreateTexture(nil, "BACKGROUND"); wn.bg:SetAllPoints(); Tint(wn.bg, { 0.055, 0.065, 0.11 }, 0.99)
+        Edges(wn, C.edge)
+        local icon = wn:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(46, 46); icon:SetPoint("TOPLEFT", 20, -16); icon:SetTexture(ART .. "icon")
+        local title = Fnt(wn:CreateFontString(nil, "OVERLAY"), 20, C.text)
+        title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 14, -2); title:SetText("What's new in Heyo")
+        wn.sub = Fnt(wn:CreateFontString(nil, "OVERLAY"), 13, C.teal)
+        wn.sub:SetPoint("TOPLEFT", icon, "BOTTOMRIGHT", 14, 12)
+        local close = Chip(wn, "x", 26, false, function() wn:Hide() end)
+        close:SetPoint("TOPRIGHT", -12, -12)
+        local line = wn:CreateTexture(nil, "BORDER")
+        line:SetPoint("TOPLEFT", 18, -76); line:SetPoint("TOPRIGHT", -18, -76); line:SetHeight(1); Tint(line, C.edge, 1)
+        wn.ver = Fnt(wn:CreateFontString(nil, "OVERLAY"), 17, C.text)
+        wn.ver:SetPoint("TOPLEFT", 22, -90)
+        wn.latest = CreateFrame("Frame", nil, wn)
+        wn.latest:SetSize(54, 20); wn.latest:SetPoint("LEFT", wn.ver, "RIGHT", 12, 0)
+        wn.latest.bg = wn.latest:CreateTexture(nil, "BACKGROUND"); wn.latest.bg:SetAllPoints(); Tint(wn.latest.bg, C.teal, 0.22)
+        local lt = Fnt(wn.latest:CreateFontString(nil, "OVERLAY"), 11, C.teal); lt:SetPoint("CENTER"); lt:SetText("Latest")
+        wn.date = Fnt(wn:CreateFontString(nil, "OVERLAY"), 12, C.muted)
+        wn.date:SetPoint("TOPRIGHT", -24, -94)
+        wn.scroll = CreateFrame("ScrollFrame", nil, wn, "UIPanelScrollFrameTemplate")
+        wn.scroll:SetPoint("TOPLEFT", 18, -122); wn.scroll:SetPoint("BOTTOMRIGHT", -36, 66)
+        wn.holder = CreateFrame("Frame", nil, wn.scroll)
+        wn.holder:SetSize(416, 100)
+        wn.scroll:SetScrollChild(wn.holder)
+        wn.body = Fnt(wn.holder:CreateFontString(nil, "OVERLAY"), 13, C.text)
+        wn.body:SetPoint("TOPLEFT", 4, -2); wn.body:SetWidth(408); wn.body:SetJustifyH("LEFT")
+        local line2 = wn:CreateTexture(nil, "BORDER")
+        line2:SetPoint("BOTTOMLEFT", 18, 58); line2:SetPoint("BOTTOMRIGHT", -18, 58); line2:SetHeight(1); Tint(line2, C.edge, 1)
+        wn.older = Chip(wn, "< Older", 90, false, function()
+            if wnIndex < #(ns.WhatsNew or {}) then wnIndex = wnIndex + 1; WNRender() end
+        end)
+        wn.older:SetPoint("BOTTOMLEFT", 18, 18); wn.older:SetHeight(28)
+        wn.newer = Chip(wn, "Newer >", 90, false, function()
+            if wnIndex > 1 then wnIndex = wnIndex - 1; WNRender() end
+        end)
+        wn.newer:SetPoint("LEFT", wn.older, "RIGHT", 8, 0); wn.newer:SetHeight(28)
+        local done = Chip(wn, "Done", 100, true, function() wn:Hide() end)
+        done:SetPoint("BOTTOMRIGHT", -18, 18); done:SetHeight(28)
+        if UISpecialFrames then table.insert(UISpecialFrames, ADDON .. "_WhatsNew") end
+    end
+    wnIndex = math.min(math.max(tonumber(index) or 1, 1), #data)
+    WNRender()
+    wn:Show()
 end
 --------------------------------------------------------------------------------
 -- Pop-out windows: one small window for one chat (up to three), plain text, with its own reply box

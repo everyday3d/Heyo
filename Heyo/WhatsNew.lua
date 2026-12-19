@@ -1,0 +1,30 @@
+-- Heyo: what changed in each version, newest first. The "What's new" window reads this.
+local ADDON, ns = ...
+
+ns.WhatsNew = {
+    {
+        version = "0.1.1", date = "2026-12-19",
+        changes = {
+            "A What's new window, like this one. It opens once after an update, and /heyo new opens it any time.",
+            "A new message sound: a short, soft chime of our own. /heyo sound on plays it. With Heyo's sound on, Forever Lazy's extra whisper ping stays quiet, so you never hear two.",
+            "Quest links get a gold ! in front of them.",
+        },
+    },
+    {
+        version = "0.1.0", date = "2026-12-18",
+        changes = {
+            "A chat for each person: bubbles, grouped messages, day labels, a New divider and unread counts.",
+            "Under your last message: sending, delivered, read, or not delivered. Away and busy notes show in the chat.",
+            "Drafts, folders, pin and mute, search inside a chat, and a pop-up for new whispers.",
+            "A chat can open in its own small window (right-click it, or /heyo pop <name>). Up to three at once.",
+            "Group chats for people who all have Heyo.",
+            "Share my location, with a waypoint for the other player.",
+            "Focus modes (Raiding, Away, Sleeping, Trading, Do not disturb) that decide who gets through and answer for you.",
+            "Send later, and unsend your own message within two minutes.",
+            "Suggested replies, pinned messages, a shared items page and a contact card with nicknames.",
+            "Quick replies like /omw and /price, stickers, faces, raid icons and item cards.",
+            "Between players who both have Heyo: a typing sign, read receipts, reactions and quoted replies.",
+            "Quick switch (/heyo go) and key bindings.",
+        },
+    },
+}

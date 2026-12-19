@@ -132,7 +132,7 @@ local function Notify(c, from, wasWhisper)
         addon.UI.Changed(c.key, viewing)
         if viewing then addon.UI.Effect(c.msgs[#c.msgs] and c.msgs[#c.msgs].text, c.key) end
         if not viewing and not c.muted and not quiet then
-            if d.opts.sound and PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081) end
+            if d.opts.sound then addon.PlayMessageSound() end
             if d.opts.banner then addon.UI.Banner(c, c.msgs[#c.msgs] and c.msgs[#c.msgs].text or "") end
         end
     end
@@ -396,7 +396,18 @@ end
 --------------------------------------------------------------------------------
 -- The command
 --------------------------------------------------------------------------------
-local HELP = "/heyo (or /hey) opens your whispers. Also: <name> to start a chat, go (quick switch), focus <raiding|away|sleeping|trading|dnd|off>, group <name> <member>..., join <name>, pop <name> (a chat in its own small window), dnd, typing, receipts, sound, banner, effects, hide (each on|off), autoreply on|off|<text>, forget <name>, debug"
+-- the message chime (media\message.ogg, made by tools\build_heyo_sound.py); the game's whisper ping if the file is not there yet
+local CHIME = "Interface\\AddOns\\Heyo\\media\\message.ogg"
+function addon.PlayMessageSound()
+    if PlaySoundFile then
+        local ok, willPlay = pcall(PlaySoundFile, CHIME, "SFX")
+        if ok and willPlay ~= false then return end
+    end
+    if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081) end
+end
+-- Forever Lazy has an extra whisper ping of its own; with Heyo's sound on it leaves whispers to Heyo, so you never hear two
+function _G.HeyoSoundIsOn() local ok, d = pcall(addon.GetDB); return ok and d and d.opts and d.opts.sound == true or false end
+local HELP = "/heyo (or /hey) opens your whispers. Also: <name> to start a chat, new (what's new), go (quick switch), focus <raiding|away|sleeping|trading|dnd|off>, group <name> <member>..., join <name>, pop <name> (a chat in its own small window), dnd, typing, receipts, sound, banner, effects, hide (each on|off), autoreply on|off|<text>, forget <name>, debug"
 
 local function Flag(word, name, onText, offText)
     local d = addon.GetDB()
@@ -428,10 +439,15 @@ local function Command(msg)
     word = (word or ""):lower()
     if msg == "" then if addon.UI then addon.UI.Toggle() end return end
     if word == "help" or msg == "?" then addon.Print(HELP); return end
+    if word == "new" or word == "whatsnew" then if addon.UI then addon.UI.WhatsNew(1) end return end
     if word == "go" or word == "switch" then if addon.UI then addon.UI.Palette() end return end
     if word == "typing" then Flag(rest:lower(), "typing", "Others will see when you type to them.", "Others will not see when you type."); return end
     if word == "receipts" then Flag(rest:lower(), "receipts", "Others will see when you have read their whispers.", "Others will not see when you read."); return end
-    if word == "sound" then Flag(rest:lower(), "sound", "A sound plays for new whispers.", "No sound for new whispers."); return end
+    if word == "sound" then
+        Flag(rest:lower(), "sound", "A sound plays for new whispers.", "No sound for new whispers.")
+        if addon.GetDB and addon.GetDB().opts.sound then addon.PlayMessageSound() end          -- so you hear what you turned on
+        return
+    end
     if word == "banner" then Flag(rest:lower(), "banner", "A small pop-up shows new whispers.", "No pop-up for new whispers."); return end
     if word == "effects" then Flag(rest:lower(), "effects", "Full-window effects are on (gg, <3, lol...).", "Full-window effects are off."); return end
     if word == "dnd" then
@@ -509,6 +525,11 @@ events:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5, a6, a7, a8, a
         if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
         if addon.UI then addon.UI.Start() end
         StartLater()
+        local latest = ns.WhatsNew and ns.WhatsNew[1] and ns.WhatsNew[1].version
+        if latest and addon.GetDB().seen ~= latest then
+            addon.GetDB().seen = latest
+            if C_Timer and C_Timer.After and addon.UI then C_Timer.After(4, function() addon.UI.WhatsNew(1) end) end
+        end
     elseif event == "GUILD_ROSTER_UPDATE" then
         ReadGuild()
     elseif event == "CHAT_MSG_WHISPER" then

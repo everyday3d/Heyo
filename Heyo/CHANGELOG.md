@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- A What's new window, like this one. It opens once after an update, and `/heyo new` opens it any time.
+- A new message sound: a short, soft chime of our own. `/heyo sound on` plays it. With Heyo's sound on, Forever Lazy's extra whisper ping stays quiet, so you never hear two.
+- Quest links get a gold ! in front of them.
+- Fully restart the game after updating (this version adds new files).
+
 ## 0.1.0
 
 First version.
