@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Every setting is in a menu now: a new Tools menu (next to Options and Quiet) holds Auto-reply, Auto-reply words, Quick switch, What's new and Bug report.
+- Text size is picked from a list of sizes, instead of clicking through them one by one.
+- In the menus, a setting that is on shows green and one that is off shows red.
+- Heyo's What's new is part of the one What's new window shared by all of my addons.
+
 ## 0.2.0
 
 - Fully restart the game after updating: this version adds new pictures (a round Heyo button, avatars, bubble tails).
