@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+Fully restart the game after updating (the sound file changed).
+
+- A new send sound: a short, airy swoosh that rises and ends on a tiny tick, closer to a phone messenger.
+
 ## 0.2.2
 
 Fully restart the game after updating (this version adds a new sound file).

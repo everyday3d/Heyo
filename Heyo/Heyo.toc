@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Heyo
 ## Notes: A messenger for your whispers: a chat for each person, bubbles, drafts, group chats, quick replies, stickers and a "typing..." sign.
-## Version: 0.2.2
-## X-Whats-New: 0.2.2 | The send sound works again (a new swoosh). Battle.net friends show up reliably. Restart the game.
+## Version: 0.2.3
+## X-Whats-New: 0.2.3 | A new send sound. Restart the game.
 ## Author: everyday3d
 ## License: GPL-3.0-or-later
 ## IconTexture: Interface\AddOns\Heyo\media\icon
