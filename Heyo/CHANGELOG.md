@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+Fully restart the game after updating (this version adds a new sound file).
+
+- The send sound is fixed. It was using a game sound that is silent on some clients; Heyo now plays its own soft rising swoosh when you send.
+- Battle.net friends now show up in the list reliably: Heyo re-reads your friend list as it changes, instead of keeping the empty copy it took at login, and it works with the older friend lookup too.
+
 ## 0.2.1
 
 - Every setting is in a menu now: a new Tools menu (next to Options and Quiet) holds Auto-reply, Auto-reply words, Quick switch, What's new and Bug report.
