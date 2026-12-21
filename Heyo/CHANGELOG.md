@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+### New
+- Message effects: right-click Send, or More > Send with effect, to send a message as Slam, Loud, Gentle or Confetti. Their Heyo plays it on the bubble.
+- Contact photos: each chat shows the person's class icon. More > My photo lets you pick what others see for you (class icon, just your initial, or a sticker). Options > Contact photos turns them off.
+- Live location: More > Share live location (15 minutes, 1 hour or 8 hours) keeps your place moving on their map. They click the card to have their arrow follow you, and you can stop it any time.
+
 ## 0.2.3
 
 Fully restart the game after updating (the sound file changed).

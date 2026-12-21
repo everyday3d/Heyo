@@ -31,6 +31,9 @@ Heyo is its own addon and needs nothing else. It is also built into [Forever Laz
 Open **More** in the chat's top corner:
 
 - **Share my location** sends where you are. The other player clicks "Show me on the map" and gets a waypoint (TomTom if they have it, otherwise the game's own map pin).
+- **Share live location** (15 minutes, 1 hour or 8 hours) keeps your place moving on their map. They click the card (it says "Live location - follow") and their arrow follows you until you stop (**Stop live location**) or the time is up.
+- **Send with effect** sends what you typed as **Slam**, **Loud**, **Gentle** or **Confetti**. You can also right-click **Send**. Their Heyo plays it on the bubble.
+- **My photo** is the little picture next to your name in other people's Heyo: your class icon (the default), just your first letter, or a sticker. Turn photos off for yourself under Options > **Contact photos**.
 - **Send in 10 minutes / 1 hour / 8 hours** holds what you typed and sends it later, even after a reload. **Cancel scheduled** drops them. A message that is more than an hour late is dropped instead of sent.
 - **Shared items** lists the item links, places and stickers a chat has had.
 - **Contact card** shows when you first wrote, how many messages, and lets you give the person a nickname only you see.
@@ -74,7 +77,9 @@ Heyo sends these as quiet addon messages. People without Heyo never see them, an
 - The "typing..." sign. Turn it off with `/heyo typing off`.
 - Read receipts. Turn them off with `/heyo receipts off`.
 - Reactions and quoted replies.
-- Shared places and unsend.
+- Shared places, live locations and unsend.
+- Message effects (Slam, Loud, Gentle, Confetti). The person without Heyo just reads the message.
+- Your chosen contact photo.
 - Group chats.
 
 ## Quiet times
