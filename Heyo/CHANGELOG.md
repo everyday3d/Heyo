@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.2
+
+### New
+- Invite button at the top of a chat: brings that person into your group. In a Heyo group chat it invites everyone in it.
+
+## 0.3.1
+
+### Fixed
+- Friends on another kind of server (PvP, say): typing notices, read receipts, effects and photos now reach a Battle.net friend there. Heyo sends them through Battle.net when the character cannot be reached. You both need this version.
+- The chat no longer fills up with "No player named ... is currently playing."
+- The message box empties as soon as you send.
+- A chat picture could raise an error while the chat was being drawn.
+
+### New
+- `/heyo friends` shows what the game says about your online Battle.net friends, in a window of its own.
+
 ## 0.3.0
 
 ### New
