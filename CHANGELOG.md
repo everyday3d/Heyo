@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+- Friends on another kind of server (PvP, say): typing notices, read receipts, effects and photos now reach a Battle.net friend there. Heyo sends them through Battle.net when the character cannot be reached. You both need this version.
+- The chat no longer fills up with "No player named ... is currently playing."
+- The message box empties as soon as you send.
+- A chat picture could raise an error while the chat was being drawn.
+
+### New
+- `/heyo friends` shows what the game says about your online Battle.net friends, in a window of its own.
+
 ## 0.3.0
 
 ### New
@@ -65,13 +76,14 @@ Fully restart the game after updating (this version adds a new sound file).
 
 ## 0.1.3
 
-- Whispers now stay out of the game's chat, and starting one opens Heyo. /heyo hide off brings the old way back.
-- Battle.net friends who are online in this game show in your list. Click one to start a chat.
+- Whispers now stay out of the game's chat, and starting one (/w, clicking a name, R to reply) opens Heyo. /heyo hide off brings the old way back.
+- Battle.net friends who are online in this game show in your list, with their level, class and zone when you hover them. Click one to start a chat.
 - An Options button in the window for the usual switches.
 
 ## 0.1.2
 
-- Blue and green bubbles, like iMessage: blue for a Windows player, green for Mac and Linux. Both of you need Heyo to see it, and `/heyo colours off` turns it off.
+- Hover an item link in a message to see its tooltip, and Shift-click it to put it in your chat box.
+- Blue and green bubbles, like iMessage: blue for a Windows player, green for Mac and Linux. Both of you need Heyo to see it, and /heyo colours off turns it off.
 
 ## 0.1.1
 
