@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3
+
+### Changed
+- Point at an item link in a message to see its tooltip.
+- Common items show green on incoming messages, so they read as links.
+
 ## 0.3.2
 
 ### New

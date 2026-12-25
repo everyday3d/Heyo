@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Heyo
 ## Notes: A messenger for your whispers: a chat for each person, bubbles, drafts, group chats, quick replies, stickers and a "typing..." sign.
-## Version: 0.3.2
-## X-Whats-New: 0.3.2 | Invite button at the top of a chat.
+## Version: 0.3.3
+## X-Whats-New: 0.3.3 | Item links show a tooltip when you point at them.
 ## Author: everyday3d
 ## License: GPL-3.0-or-later
 ## IconTexture: Interface\AddOns\Heyo\media\icon
