@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+Fully quit and restart the game after updating (there is a new file).
+
+### Changed
+- A rounded new look for the chat window and its panels.
+- Rounder corners on windows, buttons and panels, and switches where there were still tick boxes.
+
 ## 0.3.4
 
 ### Fixed
