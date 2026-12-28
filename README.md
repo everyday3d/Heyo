@@ -101,3 +101,9 @@ The **Quiet** button in the title bar (or `/heyo dnd on`) is do not disturb: whi
 History is kept on your computer, up to 200 messages per person. Nothing is sent anywhere except whispers you send and the quiet messages above.
 
 License: GPL-3.0-or-later.
+
+## Get BoxerUI
+
+[![BoxerUI: the all-in-one UI](https://raw.githubusercontent.com/everyday3d/BoxerUI/main/art/header.png)](https://www.curseforge.com/wow/addons/boxerui)
+
+**[BoxerUI](https://www.curseforge.com/wow/addons/boxerui)** is our all-in-one UI: one download, one glass look, one very good boxer.
