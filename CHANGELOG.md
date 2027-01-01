@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+- With BoxerUI installed, typing notices, reactions and other messages from another Heyo are read again, without an error.
+
 ## 0.4.0
 
 Fully quit and restart the game after updating (there is a new file).

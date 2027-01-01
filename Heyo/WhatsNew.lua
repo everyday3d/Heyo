@@ -3,6 +3,12 @@ local ADDON, ns = ...
 
 ns.WhatsNew = {
     {
+        version = "0.4.1", date = "2027-01-01",
+        changes = {
+            "With BoxerUI installed, typing notices and reactions from another Heyo work again, without an error.",
+        },
+    },
+    {
         version = "0.4.0", date = "2026-12-28",
         changes = {
             "A rounded new look for the chat window and its panels.",
